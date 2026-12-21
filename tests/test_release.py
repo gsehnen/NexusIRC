@@ -24,6 +24,18 @@ class ReleaseTest(unittest.TestCase):
     def test_published_version_matches_first_changelog_entry(self):
         self.assertTrue(notes_for(__version__, (ROOT / "CHANGELOG.md").read_text()))
 
+    def test_release_requires_a_successful_gate_even_when_pr_review_is_skipped(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        job = workflow.split("\n  release:\n", 1)[1]
+        self.assertIn("needs: gate", job)
+        condition = job.split("if: >-", 1)[1].split("\n    concurrency:", 1)[0]
+        # An implicit success() would skip publication on a push to main.
+        for guard in ("!cancelled() &&", "needs.gate.result == 'success' &&",
+                      "github.ref == 'refs/heads/main' &&", "github.event_name == 'push'",
+                      "github.event_name == 'workflow_dispatch'"):
+            self.assertIn(guard, condition)
+        self.assertNotIn("pull_request", condition)
+
     def test_prepare_preserves_old_entries(self):
         prepare(self.root, "0.9.0", "0.10.0", ["Cores", "Correção nos canais"])
         self.assertIn('"0.10.0"', self.source.read_text())
