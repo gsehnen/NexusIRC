@@ -10,6 +10,7 @@ ICON = str(Path(__file__).with_name("nexusirc.svg"))
 # Leave four pixels between the toolbar symbol and its button label.
 TOOLBAR_ICON_SIZE = QSize(20, 16)
 PATHS = {
+    "update": "M4 10a8 8 0 0 1 14-4l2 2m0-5v5h-5M20 14a8 8 0 0 1-14 4l-2-2m0 5v-5h5",
     "trash": "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
     "network": "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 4-6 16 0 20 6-4 6-16 0-20",
     "bell": "M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 20a2.5 2.5 0 0 0 4 0M12 2v1",
@@ -57,7 +58,7 @@ def menu_icons(menu, dark):
         "Alterar tópico": "edit", "Sair": "exit", "Fechar": "exit",
         "Copiar": "copy", "WHOIS": "search", "CTCP": "pulse", "IRCd": "settings",
         "Services": "shield", "Dar ": "plus", "Remover rede": "trash", "Remover ": "minus", "Kick": "exit",
-        "Abrir PVT": "user", "Entrar em canal": "join",
+        "Abrir PVT": "user", "Entrar em canal": "join", "Atualizações": "update",
     }
     for action in menu.actions():
         name = next((name for label, name in labels.items() if action.text().startswith(label)), None)
