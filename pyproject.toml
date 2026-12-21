@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexusirc"
+dynamic = ["version"]
+description = "Desktop IRC client for Virtualife, UnrealIRCd and ZNC"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [{name = "gsehnen"}]
+dependencies = ["PySide6-Essentials>=6.8,<7", "keyring>=25,<26"]
+
+[project.urls]
+Repository = "https://github.com/gsehnen/NexusIRC"
+Discussions = "https://github.com/gsehnen/NexusIRC/discussions"
+Changelog = "https://github.com/gsehnen/NexusIRC/releases"
+
+[project.scripts]
+nexusirc = "nexusirc.app:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "nexusirc.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["nexusirc*"]
+
+[tool.setuptools.package-data]
+nexusirc = ["nexusirc.svg"]
+
+[tool.uv]
+environments = ["sys_platform == 'linux'"]

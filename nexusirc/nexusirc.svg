@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bubble" x2="0.7" y2="1">
+      <stop stop-color="#888dff"/>
+      <stop offset="1" stop-color="#4147be"/>
+    </linearGradient>
+  </defs>
+  <path fill="#282e89" d="M8 39a28 28 0 0 1 28-28h56a28 28 0 0 1 28 28v42a28 28 0 0 1-28 28H61l-26 14a4 4 0 0 1-6-3v-12A28 28 0 0 1 8 81Z"/>
+  <path fill="url(#bubble)" d="M8 34A28 28 0 0 1 36 6h56a28 28 0 0 1 28 28v42a28 28 0 0 1-28 28H61l-26 14a4 4 0 0 1-6-3v-12A28 28 0 0 1 8 76Z"/>
+  <path fill="none" stroke="white" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" d="M41 79V32l46 47V52"/>
+  <circle cx="87" cy="32" r="8" fill="#67ffda"/>
+</svg>

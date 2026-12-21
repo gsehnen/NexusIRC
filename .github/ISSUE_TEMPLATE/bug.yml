@@ -1,0 +1,25 @@
+name: Relatar um erro
+description: Descreva um comportamento inesperado do NexusIRC.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remova senhas, IPs e mensagens privadas. Use o canal privado para vulnerabilidades.
+  - type: input
+    id: environment
+    attributes:
+      label: Versão do NexusIRC e distribuição Linux
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir o erro?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: O que aconteceu e qual era o resultado esperado?
+    validations:
+      required: true

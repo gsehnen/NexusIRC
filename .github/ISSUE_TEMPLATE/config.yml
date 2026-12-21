@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Dúvidas e conversas
+    url: https://github.com/gsehnen/NexusIRC/discussions
+    about: Peça ajuda para usar o NexusIRC ou compartilhe uma dica.
+  - name: Vulnerabilidade de segurança
+    url: https://github.com/gsehnen/NexusIRC/security/advisories/new
+    about: Envie um relato privado com dados fictícios.

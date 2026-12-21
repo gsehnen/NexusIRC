@@ -1,0 +1,64 @@
+# Comandos dos menus do NexusIRC
+
+## Perfil e comandos locais
+
+**Editar perfil** salva os dados da rede. **Conectar** inicia a sessão com o perfil salvo e pede as credenciais configuradas. PASS/ZNC e SASL ficam na memória. O usuário pode salvar as senhas de NickServ e OPER no chaveiro do sistema.
+
+| Ação | Resultado |
+|---|---|
+| `/query nick` ou **Abrir PVT** | Abre o privado |
+| `/away [motivo]` ou **Away** | Marca a ausência e publica o motivo em cada canal da rede após confirmação |
+| `/back` ou **Voltar** | Remove a ausência e avisa os canais após confirmação |
+| `/part` ou **Sair do canal** | Envia PART e fecha a conversa após a confirmação do servidor |
+| `/quit [motivo]` ou **Desconectar** | Envia QUIT com o motivo ou a mensagem de saída do perfil e encerra a conexão |
+| **Remover rede…** | Exclui o perfil após confirmação e mantém os logs gravados em **Logs** |
+| **Logs → Limpar logs…** | Apaga os registros filtrados da rede em todas as páginas após confirmação |
+| `/clear` | Limpa a janela atual e preserva os logs |
+| `/help` | Lista os atalhos principais |
+| **Configurações → Aliases** | Permite criar atalhos por rede com texto, comandos e cores IRC |
+| **Formatar** | Aplica cores e estilos à seleção ou ao texto que você digitar a seguir |
+| **Ctrl+B**, **Ctrl+I**, **Ctrl+U** | Alternam negrito, itálico e sublinhado |
+| **Ctrl+K**, **Ctrl+R**, **Ctrl+O** | Escolhem a cor, invertem as cores e restauram o texto normal, respectivamente |
+
+## Consultas de usuário
+
+| Ação | Comando enviado |
+|---|---|
+| Clique no autor da mensagem, `/whois nick`, `/whos nick` ou `/w nick` | `WHOIS nick` |
+| WHOIS detalhado ou `/ww nick` | `WHOIS nick nick` |
+| **CTCP** ou `/ctcp nick PING` | Pedido CTCP em mensagem privada |
+
+No privado, o WHOIS sem parâmetros consulta o nick da conversa. O resultado aparece na janela **WHOIS · nick**. O menu [CTCP](https://modern.ircdocs.horse/ctcp.html) também aceita TIME, VERSION e CLIENTINFO.
+
+## Canal
+
+O cliente lê PREFIX e CHANMODES, acompanha NAMES e MODE e consulta os modos ao entrar. O menu **IRCd** segue os [modos de canal do UnrealIRCd](https://www.unrealircd.org/docs/Channel_modes). O servidor confirma a autorização final.
+
+| Ação | Acesso direto estimado |
+|---|---|
+| Voice | Halfop, op, admin ou owner |
+| Halfop e op | Op, admin ou owner |
+| Admin | Owner |
+| Kick | Halfop ou superior, respeitando a proteção do alvo e o modo +Q |
+| Ban | Halfop ou superior, respeitando a proteção do alvo |
+| Alterar tópico | Membro quando o canal permite ou halfop e superiores com +t |
+
+**Services** usa o bot configurado para `/cs`. A conta pode ter permissões independentes das do IRCd. Para verificar a configuração local, use `/cs HELP` e `/cs HELP BAN`.
+
+| Opção | Mensagem para ChanServ |
+|---|---|
+| Dar ou remover owner | `OWNER #canal nick` ou `DEOWNER #canal nick` |
+| Dar ou remover admin | `PROTECT #canal nick` ou `DEPROTECT #canal nick` |
+| Dar ou remover op | `OP #canal nick` ou `DEOP #canal nick` |
+| Dar ou remover halfop | `HALFOP #canal nick` ou `DEHALFOP #canal nick` |
+| Dar ou remover voice | `VOICE #canal nick` ou `DEVOICE #canal nick` |
+| Kick | `KICK #canal nick motivo` |
+| Kickban | `BAN #canal nick motivo` |
+
+A ação Kickban envia um único comando. A expulsão junto com o banimento depende da [configuração do BAN no ChanServ](https://github.com/anope/anope/blob/2.0/modules/commands/cs_ban.cpp).
+
+## IRCop e avisos
+
+Em **Configurações → IRCop**, selecione o perfil e configure OPER mesmo sem conexão. Para autenticação imediata, use **Autenticar agora** com TLS. Consulte o resultado e os modos de usuário em **Avisos gerais → Avisos**. A aba **IRCop** aparece após a confirmação de operador pelo servidor e fecha ao perder esse status ou desconectar. Ela recebe SNOTICES e notices identificados como mensagens de operador. As respostas de OperServ ficam em **Avisos dos serviços**.
+
+Assim que o servidor confirmar o status de operador, o menu do nick oferece CHGHOST, CHGIDENT, CHGNAME, SAJOIN, SAPART, TEMPSHUN e KILL com o alvo preenchido. Revise os parâmetros antes de confirmar. As permissões dependem da [operclass configurada na rede](https://www.unrealircd.org/docs/Operclass_permissions).
