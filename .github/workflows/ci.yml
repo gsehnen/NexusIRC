@@ -141,7 +141,10 @@ jobs:
   release:
     name: Publicar versão
     needs: gate
+    # A revisão de dependências é ignorada fora de PRs. Use o resultado
+    # agregado em vez do success() implícito de toda a cadeia de jobs.
     if: >-
+      !cancelled() && needs.gate.result == 'success' &&
       github.repository == 'gsehnen/NexusIRC' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'))
