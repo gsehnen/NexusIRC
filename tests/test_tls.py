@@ -11,6 +11,27 @@ from unittest.mock import patch
 from nexusirc.config import Profile
 from nexusirc.network import IRCConnection
 
+
+class TransportPolicyTests(unittest.TestCase):
+    def test_minimum_tls_version_is_explicit_before_handshake(self):
+        profile = Profile(host="irc.example.org", tls=True, reconnect=False)
+        client = IRCConnection(profile, "", "", lambda m: None, lambda t, r: None)
+        with patch("nexusirc.network.socket.create_connection") as connect, \
+                patch("nexusirc.network.ssl.create_default_context") as defaults:
+            context = defaults.return_value
+
+            def handshake(raw, server_hostname):
+                self.assertIs(raw, connect.return_value)
+                self.assertEqual(server_hostname, profile.host)
+                self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+                raise ssl.SSLError("Fim da simulação")
+
+            context.wrap_socket.side_effect = handshake
+            with self.assertRaises(ssl.SSLError):
+                client._session()
+            defaults.assert_called_once_with()
+
+
 @unittest.skipUnless(shutil.which("openssl"), "openssl necessário")
 class TLSTest(unittest.TestCase):
     def test_verified_tls_pass_and_sasl(self):
