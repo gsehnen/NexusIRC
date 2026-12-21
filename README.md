@@ -40,6 +40,14 @@ python -m pip install --require-hashes --only-binary=:all: -r requirements.txt
 python -m nexusirc
 ```
 
+## Atualizações
+
+Em **Configurações → Atualizações**, confira a versão, leia as novidades e use **Baixar atualização**. O NexusIRC consulta a [última versão pública](https://github.com/gsehnen/NexusIRC/releases/latest) no GitHub uma vez ao dia enquanto está aberto. Desmarque a consulta diária para usar apenas a verificação manual. A consulta usa HTTPS e não envia nicks, perfis, mensagens nem credenciais de IRC.
+
+O download exige uma versão protegida no GitHub e confere o tamanho e o SHA-256 do pacote antes de salvá-lo. Feche o NexusIRC, extraia o arquivo \`NexusIRC-X.Y.Z.tar.gz\` em uma pasta nova e execute \`./install.sh\` nela. Mantenha a nova pasta, pois os atalhos passam a apontar para ela. Os perfis, logs e senhas ficam fora da instalação. O aplicativo não executa os downloads.
+
+Se usa o repositório Git, mantenha suas alterações em uma branch de trabalho. Com a árvore limpa na branch desejada, rode \`git pull --ff-only\` e \`./install.sh\`. Para publicar uma atualização, consulte o [guia de versões](docs/RELEASES.md).
+
 ## Primeira conexão
 
 1. Clique em **Nova rede**.
@@ -56,7 +64,7 @@ Para excluir um perfil, clique com o botão direito no nome da rede e escolha **
 
 **Senha do NickServ** é opcional. Ao preenchê-la no perfil, o cliente guarda a senha no chaveiro e envia IDENTIFY ao serviço configurado após o registro na rede, antes de entrar nos canais iniciais. Use **Apagar senha do NickServ** para removê-la. PASS/ZNC e SASL continuam sendo solicitados apenas quando configurados. Não use o campo do NickServ para a senha da ZNC.
 
-O certificado TLS é validado com o armazenamento de confiança do sistema. Para certificado privado, configure a CA confiável no sistema; não existe opção para ignorar validação.
+As conexões IRC com TLS exigem a versão 1.2 ou superior. O cliente valida o nome do servidor e o certificado com o armazenamento de confiança do sistema. Para certificado privado, configure a CA confiável no sistema.
 
 ## Recursos
 
@@ -180,6 +188,7 @@ NexusIRC/
     catalog.py       Catálogo de operações de IRCop
     formatting.py    Cores e formatação IRC
     config.py        Perfis e armazenamento de histórico
+    updates.py       Consulta de versões e download verificado
     theme.py         Estilos Qt
   docs/             Documentação e prévia
   tests/            Testes locais
@@ -214,7 +223,7 @@ Copyright © 2026 gsehnen. O NexusIRC é software livre sob a [GNU GPL versão 3
 - Reconexão direta entra nos canais definidos no perfil; em ZNC, o bouncer mantém a sessão. Não há reentrada automática dos canais adicionados manualmente fora dessa lista.
 - O histórico local fica em texto simples. As senhas salvas de NickServ e OPER dependem do chaveiro do sistema e de TLS. Ao mudar servidor, porta ou identidade, configure novamente as respectivas credenciais.
 - Notificações dependem do suporte do ambiente gráfico. Estilos claro/escuro não são persistidos entre execuções.
-- Não há empacotamento .deb, AppImage ou integração de atualização automática nesta versão.
+- A distribuição para Linux usa um pacote de código-fonte com instalador. A instalação de cada atualização é manual.
 
 ## Documentação upstream
 

@@ -31,6 +31,7 @@ from .icons import ICON, TOOLBAR_ICON_SIZE, app_icon, symbol, menu_icons, update
 from .sidebar import ConversationTree, ConversationGroup, GENERAL, BOTS, CHANNELS, PRIVATE, GROUPS, UNREAD_ROLE
 from .auth import KeyringError, OperSettings, forget_profile, secret, secret_id
 from .whois import Whois
+from .updates import UpdatesDialog
 
 ROLE = Qt.ItemDataRole.UserRole
 STATUS = "• Servidor"
@@ -341,6 +342,8 @@ class MainWindow(QMainWindow):
         self.services_action = self.settings.addAction("Nomes dos serviços…", self.edit_services)
         self.oper_action = self.settings.addAction("IRCop…", self.show_oper)
         self.settings.addSeparator()
+        self.updates = UpdatesDialog(self)
+        self.settings.addAction("Atualizações…", self.updates.check)
         self.theme_action = self.settings.addAction("Tema claro", self.toggle_theme)
         settings.setMenu(self.settings)
         self.settings.aboutToShow.connect(lambda: menu_icons(self.settings, self.dark))
@@ -1532,6 +1535,7 @@ class MainWindow(QMainWindow):
                 if not self.chat.find(text):self.statusBar().showMessage("Nenhuma ocorrência.",4000)
 
     def closeEvent(self,event):
+        self.updates.close()
         if self.badge_count:
             update_dock(0)
             QApplication.setWindowIcon(QIcon(ICON))
@@ -1556,4 +1560,5 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(DARK)
     window=MainWindow(); window.show()
+    window.updates.start()
     sys.exit(app.exec())

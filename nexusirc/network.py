@@ -105,7 +105,9 @@ class IRCConnection:
         if self.stop_event.is_set():
             return
         if p.tls:
-            self.sock = ssl.create_default_context().wrap_socket(raw, server_hostname=p.host)
+            context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            self.sock = context.wrap_socket(raw, server_hostname=p.host)
         self.sock.settimeout(0.25)
         self.connected = True
         def write(line):
