@@ -14,7 +14,7 @@ from nexusirc.app import MainWindow, ProfileDialog, STATUS
 from nexusirc.auth import KeyringError, forget_profile, secret_id
 from nexusirc.config import Profile, load_profiles, save_profiles
 from nexusirc.logs import LogsDialog
-from nexusirc.protocol import DEFAULT_QUIT, command_line, parse
+from nexusirc.protocol import DEFAULT_QUIT, clean_text, command_line, parse
 from nexusirc.theme import DARK
 
 
@@ -63,7 +63,7 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(self.db.deletion_scope(self.pid, "", "")[0], 2)
 
     def test_quit_message_default_profile_and_command_override(self):
-        self.assertIn("NexusIRC", DEFAULT_QUIT)
+        self.assertIn("NexusIRC", clean_text(DEFAULT_QUIT))
         self.assertEqual(command_line("/quit"), ("QUIT :" + DEFAULT_QUIT, None))
         self.assertEqual(command_line("/quit Até!", quit_message="outra"), ("QUIT :Até!", None))
         editor = ProfileDialog(self.w, self.s.profile)
@@ -166,6 +166,7 @@ class ManagementTests(unittest.TestCase):
     def test_forget_credentials_by_profile_even_after_nick_changes(self):
         other = replace(self.profile, id="other")
         keys = [secret_id(self.profile, "nick"), secret_id(replace(self.profile, host="old"), "oper"),
+                secret_id(self.profile, "pass"), secret_id(other, "pass"),
                 secret_id(other, "nick"), "not-json", "[]"]
         items = [Mock() for _ in keys]
         for item, key in zip(items, keys):
@@ -177,7 +178,7 @@ class ManagementTests(unittest.TestCase):
             collection.search_items.assert_called_once_with({"service": "NexusIRC"})
             collection.connection.close.assert_called_once()
         for i, item in enumerate(items):
-            self.assertEqual(item.delete.call_count, int(i < 2))
+            self.assertEqual(item.delete.call_count, int(i < 3))
             item.get_secret.assert_not_called()
 
     def test_clean_memory_only_preserves_chat_and_does_not_create_database(self):

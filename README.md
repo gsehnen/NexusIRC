@@ -50,21 +50,43 @@ Se usa o repositório Git, mantenha suas alterações em uma branch de trabalho.
 
 ## Primeira conexão
 
+Em uma instalação nova, a primeira abertura cria a rede Virtualife em `overlord.virtualife.com.br` na porta `6697`, com TLS e entrada automática em `#nexusirc`. O nick inicial é Nexus seguido de quatro caracteres aleatórios. Edite o perfil para escolher outro nick ou mudar os canais. Perfis existentes e redes removidas continuam como você deixou.
+
+Para adicionar outra conexão, siga estes passos.
+
 1. Clique em **Nova rede**.
 2. Para IRC direto, informe o hostname, a porta (normalmente 6697 para TLS), o nick e ident.
-3. Para ZNC ou servidores com senha, marque **Pedir senha PASS / ZNC ao conectar**. Para SASL PLAIN, preencha a conta SASL. As duas opções exigem TLS.
+3. Para ZNC ou servidores com senha, preencha **Senha PASS / ZNC** com a senha ou com `usuario/rede:senha`. Para SASL PLAIN, preencha a conta SASL. As duas opções exigem TLS.
 4. Informe os canais iniciais separados por vírgula, se desejar. Com ZNC, deixe em branco se o bouncer já mantém esses canais.
-5. Clique em **Salvar** e depois em **Conectar**. Quando solicitado, preencha a senha. A ZNC costuma usar o formato `usuario/rede:senha`.
+5. Clique em **Salvar** e depois em **Conectar**.
 
-Em **Redes e conversas**, clique com o botão direito na rede para **Editar perfil** ou **Conectar**. Para a ZNC, marque a opção de pedir PASS no perfil. O botão **Conectar** abre o pedido de credenciais quando necessário. O menu de desconexão fica na rede. É possível editar o perfil durante uma sessão. O host, a porta, o TLS e o nick novos passam a valer na próxima conexão.
+Em **Redes e conversas**, clique com o botão direito na rede para **Editar perfil** ou **Conectar**. O menu de desconexão fica na rede. É possível editar o perfil durante uma sessão. As alterações de conexão passam a valer na próxima conexão.
 
-Em **Editar perfil → Mensagem de saída**, personalize a despedida pública da rede. Ao desconectar, fechar o programa ou usar `/quit`, o NexusIRC envia a mensagem em QUIT. O padrão é “Valeu pelo papo! Até a próxima. • NexusIRC”. Use `/quit Até amanhã!` para escolher outro texto só nessa saída. Em caso de queda de conexão, a despedida pode não chegar à rede.
+**Senha PASS / ZNC** guarda a credencial no chaveiro do sistema para aquele perfil, servidor e porta. Se o perfil já pede a senha ao conectar, basta marcar **Salvar PASS / ZNC no chaveiro do sistema** na próxima vez. Para usar a senha apenas uma vez, deixe a opção desmarcada. Em **Editar perfil**, o campo vazio mantém a senha salva. Digite outro valor para trocá-la ou marque **Apagar senha PASS / ZNC** para removê-la. Para voltar ao uso manual, marque também **Pedir senha PASS / ZNC ao conectar**.
+
+Marque **Conectar a esta rede ao abrir o NexusIRC** no perfil de cada rede desejada. A senha PASS / ZNC salva também vale para a conexão automática. A senha SASL continua sendo solicitada por sessão. A opção **Reconectar automaticamente** cuida das quedas de conexão.
+
+Em **Editar perfil → Mensagem de saída**, personalize a despedida pública da rede. Ao desconectar, fechar o programa ou usar `/quit`, o NexusIRC envia o QUIT. Deixe o campo vazio para usar o padrão com formatação IRC, nome do cliente e links do site e do GitHub. O cliente troca a antiga frase padrão e conserva as mensagens personalizadas. Use `/quit Até amanhã!` para escolher outro texto só nessa saída. Em caso de queda de conexão, a despedida pode não chegar à rede.
 
 Para excluir um perfil, clique com o botão direito no nome da rede e escolha **Remover rede…**. Após a confirmação, o cliente encerra a conexão, remove o perfil e os aliases e apaga as senhas dessa rede no chaveiro. Se o chaveiro estiver indisponível, o cliente avisa. Os logs temporários são descartados. Os logs gravados continuam em **Logs** com a indicação **removida**, mesmo se você excluir a última rede.
 
-**Senha do NickServ** é opcional. Ao preenchê-la no perfil, o cliente guarda a senha no chaveiro e envia IDENTIFY ao serviço configurado após o registro na rede, antes de entrar nos canais iniciais. Use **Apagar senha do NickServ** para removê-la. PASS/ZNC e SASL continuam sendo solicitados apenas quando configurados. Não use o campo do NickServ para a senha da ZNC.
+**Senha do NickServ** é opcional. Ao preenchê-la no perfil, o cliente guarda a senha no chaveiro e envia IDENTIFY ao serviço configurado após o registro na rede, antes de entrar nos canais iniciais. Use **Apagar senha do NickServ** para removê-la. A senha da ZNC tem um campo próprio.
 
-As conexões IRC com TLS exigem a versão 1.2 ou superior. O cliente valida o nome do servidor e o certificado com o armazenamento de confiança do sistema. Para certificado privado, configure a CA confiável no sistema.
+As conexões IRC com TLS exigem a versão 1.2 ou superior. Por padrão, o cliente valida o nome do servidor e o certificado com o armazenamento de confiança do sistema. Para uma autoridade privada, configure a CA confiável no sistema.
+
+### ZNC e certificados autoassinados
+
+Quando o próprio servidor assina o certificado, o NexusIRC exibe a impressão digital SHA-256 antes do registro IRC. **Confirme a impressão com o administrador por um meio independente**. Em caso de dúvida, escolha **Não**. Aceitar sem conferir pode entregar suas credenciais a um impostor.
+
+Ao aceitar, a identidade passa a ser o certificado exato aprovado para aquele perfil, host e porta, inclusive quando o endereço é um IP e o nome no certificado é diferente. O cliente verifica a validade do certificado e interrompe a conexão se o certificado mudar. Após uma renovação legítima, confira a nova impressão com o administrador e use **Editar perfil → Esquecer certificado autoassinado desta rede**. Salve e conecte novamente.
+
+## Favoritos, alertas e privacidade
+
+- Clique com o botão direito no canal e escolha **Adicionar aos favoritos**. Em **Configurações → Favoritos**, use **Entrar** para abrir o canal agora ou marque a caixa ao lado do canal e salve para entrar ao conectar. Desmarcar ou remover o favorito também retira aquele canal da entrada automática.
+- **Configurações → Não perturbe** silencia os avisos do sistema. Para receber apenas os alertas desejados, habilite as exceções para menções ou privados. Os contadores internos continuam visíveis.
+- **Configurações → Menções** reúne as últimas 300 menções de todas as redes nesta execução. Pesquise por texto, rede, conversa ou nick. Dê um clique duplo para voltar a uma conversa aberta. A opção **Limpar menções** esvazia essa lista em memória.
+- Clique com o botão direito no nick ou no privado e use **Ignorar nick**. A rede continua mostrando a presença da pessoa, mas suas novas mensagens de canal, mensagens privadas, avisos e CTCP passam a ser filtrados antes dos logs e alertas. A lista em **Configurações → Ignorados** vale para o nick exato naquela rede. Se a pessoa trocar de nick, adicione o novo também.
+- **Configurações → Exportar perfis** cria um arquivo JSON privado com os endereços, a identidade pública e os canais das redes. Escolha um arquivo novo e mantenha-o em local seguro. A exportação exclui senhas, certificados, contas de autenticação, aliases, logs e preferências de conexão automática.
 
 ## Recursos
 
@@ -75,7 +97,7 @@ As conexões IRC com TLS exigem a versão 1.2 ou superior. O cliente valida o no
 - Nicks clicáveis no canal, cores por cargo, WHOIS e menu de conversa e moderação.
 - Histórico SQLite opcional por rede; não guarda conversas de serviços nem comandos do console. Mensagens comuns são gravadas em disco local sem criptografia: habilite apenas se desejar.
 - Serviços no menu de contexto dos nicks, painel de IRCop em **Configurações** e abas separadas para **Avisos** e **IRCop**.
-- Ao entrar, o tópico aparece no cabeçalho e no chat. Ao sair ou receber um kick, a conversa fecha. Eventos TAGMSG de digitação ficam ocultos.
+- Ao entrar, o tópico aparece no cabeçalho e no chat. Quando a rede informa quem o definiu e em que momento, o cliente exibe o nick, a data e a hora local da alteração. Ao sair ou receber um kick, a conversa fecha. Eventos TAGMSG de digitação ficam ocultos.
 - Menções ao nick inteiro ganham destaque na mensagem. Privados e canais com menções ficam em negrito até a leitura. O ícone conta as mensagens pendentes em todas as redes. O suporte do dock depende do ambiente gráfico.
 - Comandos manuais com /raw e /msg. As permissões dependem da configuração do servidor.
 
@@ -102,6 +124,18 @@ O NexusIRC verifica o contraste com o fundo de cada trecho. Abaixo de [4,5 para 
 
 Use **Away** ou `/away fui almoçar`. O motivo é público em todos os canais em que você está na rede selecionada. Sem motivo, o cliente anuncia apenas a ausência. Use **Voltar** ou `/back` para anunciar o retorno. O cliente aguarda a [confirmação do servidor](https://modern.ircdocs.horse/#away-message) e envia uma ação por canal, em sequência. A rede pode impedir mensagens em canais moderados.
 
+## Saídas e moderação
+
+O canal mostra o motivo de PART, QUIT e KICK enviado pelo servidor, com as cores e os estilos IRC. O QUIT aparece em cada canal em comum e no privado já aberto. Para nicks ignorados, o cliente registra apenas a saída. Quando a rede omite o motivo, fica só o aviso do evento.
+
+Em um kickban, o canal exibe os eventos na ordem recebida. O MODE mostra quem aplicou o ban e a máscara. O KICK mostra quem fez a remoção, quem saiu e o motivo. Se o servidor informar o ChanServ como autor, o cliente preserva essa indicação. Se você receber um kick, a janela do canal fecha e a remoção aparece em **Avisos**.
+
+## Links externos
+
+No canal, clique nos endereços que começam com `https://`, `http://` ou `www.` nas mensagens e no tópico. Para endereços com `www.`, o NexusIRC usa HTTPS. Os links ficam sublinhados mesmo quando contêm cores e negrito do IRC.
+
+O aviso **Link externo** mostra o endereço completo antes de abrir o navegador. Confira o destino e escolha **Sim** para continuar. **Não** é a opção padrão. Clicar no nick continua abrindo o WHOIS.
+
 ## Nicks e WHOIS
 
 Clique no nick de quem enviou uma mensagem no canal. A consulta abre **WHOIS · nick** na lista de conversas da rede. As respostas ficam nessa janela e o botão **Abrir PVT** abre o privado. O cliente não salva o WHOIS nos logs.
@@ -115,6 +149,10 @@ O botão direito no autor da mensagem ou na lista de usuários dá acesso a conv
 As cores indicam o cargo mais alto de cada pessoa naquele canal. Na configuração padrão, aparecem fundador (`~`), administrador (`&`), operador (`@`), meio-operador (`%`), voice (`+`) e usuário sem prefixo. A lista acompanha as mudanças de cargo. Cada mensagem mantém o prefixo do momento do envio.
 
 ## Menu do nick e permissões
+
+No botão direito do canal ou da conversa privada, **Oferecer NexusIRC** prepara o nome, a versão e os links. **Informações da máquina** mostra a distribuição, a arquitetura, a versão do kernel, o modelo do processador, os núcleos físicos, as CPUs lógicas, a memória RAM, o tempo ligado e a versão do NexusIRC. Campos indisponíveis são omitidos. Confira o destino e a prévia antes de confirmar. O cliente não inclui IP, nome do computador, usuário ou número de série.
+
+O menu **Banimentos** aparece nos canais em que seu cargo permite moderar. Consulte a lista da rede, informe uma máscara para adicionar ou selecione um registro para remover. O cliente pede confirmação antes de cada alteração e verifica novamente seu cargo.
 
 - **IRCd** mostra as ações diretas permitidas pelo seu cargo no canal, pelos modos conhecidos e pelo cargo do alvo. O botão **Alterar tópico** considera a restrição `+t`. A rede pode impor regras adicionais.
 - **Services** envia comandos ao ChanServ configurado, por TLS. O serviço valida o acesso da sua conta separadamente do seu cargo atual no canal. Confira os comandos em [Referência de integração](docs/COMANDOS.md).
@@ -189,6 +227,8 @@ NexusIRC/
     formatting.py    Cores e formatação IRC
     config.py        Perfis e armazenamento de histórico
     updates.py       Consulta de versões e download verificado
+    tools.py         Favoritos, ignorados, menções, alertas e banimentos
+    sharing.py       Mensagens de apresentação e informações da máquina
     theme.py         Estilos Qt
   docs/             Documentação e prévia
   tests/            Testes locais
@@ -221,7 +261,7 @@ Copyright © 2026 gsehnen. O NexusIRC é software livre sob a [GNU GPL versão 3
 - A validação desta versão usa servidores simulados. A integração completa com a Virtualife, o UnrealIRCd e a ZNC ainda precisa de teste na rede real. O painel de IRCop oferece modelos editáveis dos comandos mais comuns.
 - SASL PLAIN é suportado via TLS; SCRAM, EXTERNAL, OAuth, TLS client certificates, DCC, CHATHISTORY/batch, STARTTLS, plugins e importação HexChat ainda não foram implementados.
 - Reconexão direta entra nos canais definidos no perfil; em ZNC, o bouncer mantém a sessão. Não há reentrada automática dos canais adicionados manualmente fora dessa lista.
-- O histórico local fica em texto simples. As senhas salvas de NickServ e OPER dependem do chaveiro do sistema e de TLS. Ao mudar servidor, porta ou identidade, configure novamente as respectivas credenciais.
+- O histórico local fica em texto simples. As senhas salvas de PASS / ZNC, NickServ e OPER dependem do chaveiro do sistema e de TLS. Ao mudar servidor ou porta, configure novamente as credenciais.
 - Notificações dependem do suporte do ambiente gráfico. Estilos claro/escuro não são persistidos entre execuções.
 - A distribuição para Linux usa um pacote de código-fonte com instalador. A instalação de cada atualização é manual.
 

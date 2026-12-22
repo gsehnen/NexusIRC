@@ -2,7 +2,7 @@
 
 ## Perfil e comandos locais
 
-**Editar perfil** salva os dados da rede. **Conectar** inicia a sessão com o perfil salvo e pede as credenciais configuradas. PASS/ZNC e SASL ficam na memória. O usuário pode salvar as senhas de NickServ e OPER no chaveiro do sistema.
+**Editar perfil** salva os dados da rede. **Conectar** inicia a sessão com o perfil salvo. As credenciais PASS / ZNC, NickServ e OPER podem ficar no chaveiro do sistema. A senha SASL vale apenas para a sessão.
 
 | Ação | Resultado |
 |---|---|
@@ -11,11 +11,23 @@
 | `/back` ou **Voltar** | Remove a ausência e avisa os canais após confirmação |
 | `/part` ou **Sair do canal** | Envia PART e fecha a conversa após a confirmação do servidor |
 | `/quit [motivo]` ou **Desconectar** | Envia QUIT com o motivo ou a mensagem de saída do perfil e encerra a conexão |
+| **Editar perfil → Senha PASS / ZNC** | Salva, substitui ou apaga a senha usada na conexão TLS. Também é possível salvar ao conectar |
+| Saídas e remoções | Mostra o motivo de QUIT, PART e KICK quando a rede o envia. No kickban, exibe também o MODE com a máscara recebida |
+| Tópico do canal | Mostra o autor, a data e a hora local da alteração quando informados pela rede |
 | **Remover rede…** | Exclui o perfil após confirmação e mantém os logs gravados em **Logs** |
 | **Logs → Limpar logs…** | Apaga os registros filtrados da rede em todas as páginas após confirmação |
 | `/clear` | Limpa a janela atual e preserva os logs |
 | `/help` | Lista os atalhos principais |
 | **Configurações → Aliases** | Permite criar atalhos por rede com texto, comandos e cores IRC |
+| **Configurações → Favoritos** | Abre canais salvos e configura entrada automática por rede |
+| **Configurações → Não perturbe** | Silencia alertas do sistema e oferece exceções para menções e privados |
+| **Configurações → Menções** | Pesquisa as últimas 300 menções desta execução |
+| **Configurações → Ignorados** | Filtra mensagens de nicks escolhidos na rede atual |
+| **Configurações → Exportar perfis** | Salva dados básicos das redes e canais em JSON sem senhas |
+| **Banimentos** | Consulta a lista com `MODE #canal +b` e permite adicionar ou remover uma máscara com confirmação |
+| **Oferecer NexusIRC** | Mostra a versão e os links antes de enviar à conversa selecionada |
+| **Informações da máquina** | Mostra uma prévia com sistema, kernel, modelo da CPU, núcleos, RAM, tempo ligado e versão do cliente |
+| Clicar em um link no canal ou no tópico | Exibe o destino no aviso **Link externo** e abre o navegador apenas após confirmação |
 | **Formatar** | Aplica cores e estilos à seleção ou ao texto que você digitar a seguir |
 | **Ctrl+B**, **Ctrl+I**, **Ctrl+U** | Alternam negrito, itálico e sublinhado |
 | **Ctrl+K**, **Ctrl+R**, **Ctrl+O** | Escolhem a cor, invertem as cores e restauram o texto normal, respectivamente |

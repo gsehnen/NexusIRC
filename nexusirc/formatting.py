@@ -82,22 +82,49 @@ def active_codes(text):
     return "".join(sorted(styles)), fg, bg
 
 
-def render(text, *, foreground="#dce4f0", background="#101520"):
+def render(text, *, foreground="#dce4f0", background="#101520", links=()):
+    """Render IRC styles and optional web links indexed by visible characters."""
     out = []
     current = set()
     fg = bg = ""
     pos = 0
+    visible = 0
+    ranges = iter(links)
+    link = next(ranges, None)
 
-    def segment(value):
-        if not value:
-            return
+    def write(value, href):
         styles = [style for code, style in STYLES.items() if code in current]
-        if fg or bg:
-            styles.append("color:" + readable_color(fg or foreground, bg or background))
+        if fg or bg or href:
+            default = "#75baff" if href else foreground
+            styles.append("color:" + readable_color(fg or default, bg or background))
         if bg:
             styles.append("background-color:" + bg)
         safe = escape(value)
-        out.append(f'<span style="{";".join(styles)}">{safe}</span>' if styles else safe)
+        if styles:
+            safe = f'<span style="{";".join(styles)}">{safe}</span>'
+        if href:
+            safe = f'<a href="{escape(href)}" title="Link externo" style="text-decoration:underline">{safe}</a>'
+        out.append(safe)
+
+    def segment(value):
+        nonlocal visible, link
+        # A style change may split the visible URL, but each part has the same destination.
+        end = visible + len(value)
+        index = 0
+        while visible < end:
+            finish, href = end, None
+            if link:
+                start, stop, target = link
+                if visible < start:
+                    finish = min(start, end)
+                else:
+                    finish, href = min(stop, end), target
+                    if finish == stop:
+                        link = next(ranges, None)
+            length = finish - visible
+            write(value[index:index + length], href)
+            visible = finish
+            index += length
 
     for match in TOKEN.finditer(text):
         segment(text[pos:match.start()])

@@ -1,17 +1,20 @@
 import os
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMenu
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox
 
-from nexusirc.app import CommandDialog, MainWindow, ROLE, STATUS, WHOIS
+from nexusirc.app import ALERTS, CommandDialog, MainWindow, ROLE, STATUS, WHOIS
 from nexusirc.config import Profile
 from nexusirc.protocol import parse
+from nexusirc.richtext import web_links
+from nexusirc.sharing import client_message
 from nexusirc.theme import DARK, nick_style
 
 
@@ -60,6 +63,203 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual(dialog.channel, "#lab")
         self.assertEqual(dialog.group.count(), 1)
         dialog.close()
+
+    def test_real_quit_reason_in_shared_channels_and_existing_private_only(self):
+        s = self.session
+        self.receive(":Ana!a@b JOIN #lab", ":eu!u@h JOIN #outro", ":Ana!a@b JOIN #outro",
+                     ":eu!u@h JOIN #terceiro", ":Ana!a@b PRIVMSG eu :oi")
+        self.window.open_conv(s, "#lab")
+        before = set(s.convs)
+        reason = "Quit: " + client_message()
+        self.receive(f":Ana!a@b QUIT :{reason}")
+        self.assertEqual(set(s.convs), before)
+        for name in ("#lab", "#outro", "ana"):
+            conv = s.convs[name]
+            self.assertNotIn("ana", conv.nicks)
+            self.assertEqual(conv.rows[-1][2], "Ana desconectou · " + reason)
+        self.assertNotIn("desconectou", s.convs["#terceiro"].rows[-1][2])
+        self.assertGreater(self.cursor_at("github.com").charFormat().fontWeight(), 500)
+        self.assertEqual(self.cursor_at("/gsehnen/").charFormat().anchorHref(),
+                         "https://github.com/gsehnen/NexusIRC")
+
+    def test_part_and_quit_empty_or_ignored_reasons_still_update_membership(self):
+        s = self.session
+        s.profile.ignored = ["ana"]
+        for event in ("QUIT", "QUIT :\x02\x0f", "QUIT :texto oculto", "PART #lab :texto oculto"):
+            self.receive(":Ana!a@b JOIN #lab", f":Ana!a@b {event}")
+            conv = s.convs["#lab"]
+            self.assertNotIn("ana", conv.nicks)
+            self.assertNotIn(" · ", conv.rows[-1][2])
+        self.assertNotIn("texto oculto", self.window.chat.toPlainText())
+        self.assertNotIn("ana", s.convs)
+        self.receive(":Leo!u@h JOIN #lab", ":Leo!u@h PART #lab :Vou almoçar, até já!",
+                     ":Bia!u@h JOIN #lab", ":Bia!u@h QUIT :Ping timeout: 90 seconds")
+        self.assertIn("Leo saiu de #lab · Vou almoçar, até já!", self.window.chat.toPlainText())
+        self.assertIn("Bia desconectou · Ping timeout: 90 seconds", self.window.chat.toPlainText())
+
+    def test_kickban_keeps_mode_mask_actor_reason_and_server_time(self):
+        s = self.session
+        timestamp = "2025-02-10T10:05:00+00:00"
+        tag = "@time=" + timestamp
+        reason = "Pedido de Lia: \x0304\x02spam\x02 repetido\x0f <b>aviso</b>"
+        self.receive(":Ana!a@b JOIN #lab",
+                     f"{tag} :ChanServ!service@h MODE #lab +b *!*@exemplo",
+                     f"{tag} :ChanServ!service@h KICK #lab Ana :{reason}",
+                     f"{tag} :Lia!l@h MODE #lab -b *!*@exemplo")
+        conv = s.convs["#lab"]
+        self.assertNotIn("ana", conv.nicks)
+        rows = list(conv.rows)[-3:]
+        self.assertEqual([r[2] for r in rows], ["ChanServ MODE #lab +b *!*@exemplo",
+                         "ChanServ removeu Ana de #lab (KICK) · " + reason, "Lia MODE #lab -b *!*@exemplo"])
+        self.assertEqual({r[0] for r in rows}, {datetime.fromisoformat(timestamp).astimezone().strftime("%H:%M")})
+        self.assertGreater(self.cursor_at("spam").charFormat().fontWeight(), 500)
+        self.assertIn("<b>aviso</b>", self.window.chat.toPlainText())
+        self.assertFalse(self.window.mentions)
+
+    def test_kicks_with_no_reason_and_own_kick_in_alerts(self):
+        s = self.session
+        self.receive(":Ana!a@b JOIN #lab", ":Leo!l@h KICK #lab Ana")
+        self.assertEqual(s.convs["#lab"].rows[-1][2], "Leo removeu Ana de #lab (KICK)")
+        self.receive(":Leo!l@h KICK #lab eu :\x02Atenção\x02 ao tópico")
+        self.assertNotIn("#lab", s.convs)
+        self.window.open_conv(s, ALERTS)
+        self.assertIn("Leo removeu você de #lab (KICK) · Atenção ao tópico", self.window.chat.toPlainText())
+        self.assertGreater(self.cursor_at("Atenção").charFormat().fontWeight(), 500)
+
+    def test_channel_links_ask_before_opening_and_keep_channel_selected(self):
+        w = self.window
+        url = "https://example.org/guia?canal=1&modo=2#dicas"
+        with patch("nexusirc.app.QDesktopServices.openUrl", return_value=True) as browser, \
+                patch.object(QMessageBox, "question", side_effect=[
+                    QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]) as question:
+            self.receive(f":Ana!a@h PRIVMSG #lab :Visite ({url}). Ou www.example.org!")
+            browser.assert_not_called()
+            question.assert_not_called()
+            cursor = self.cursor_at("guia")
+            self.assertEqual(cursor.charFormat().anchorHref(), url)
+            self.assertTrue(cursor.charFormat().fontUnderline())
+            self.assertFalse(self.cursor_at("). Ou").charFormat().isAnchor())
+            self.assertEqual(self.cursor_at("www.example.org").charFormat().anchorHref(), "https://www.example.org")
+            pos = w.chat.cursorRect(cursor).center()
+            QTest.mouseClick(w.chat.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+            self.assertEqual(question.call_args.args[1], "Link externo")
+            self.assertIn(url, question.call_args.args[2])
+            self.assertEqual(question.call_args.args[-1], QMessageBox.StandardButton.No)
+            browser.assert_not_called()
+            QTest.mouseClick(w.chat.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+            browser.assert_called_once_with(QUrl(url))
+            self.assertEqual(w.active()[1], "#lab")
+            self.session.client.send.assert_not_called()
+
+    def test_click_channel_topic_with_and_without_formatting(self):
+        w = self.window
+        self.assertFalse(w.subtitle.openExternalLinks())
+        self.assertFalse(w.chat.openExternalLinks())
+        with patch("nexusirc.app.QDesktopServices.openUrl", return_value=True) as browser, \
+                patch.object(QMessageBox, "question", side_effect=[
+                    QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]) as question:
+            self.receive(":irc 332 eu #lab :https://exemplo.org/teste <b>texto</b>")
+            self.assertIn("&lt;b&gt;texto&lt;/b&gt;", w.subtitle.text())
+            self.assertEqual(self.cursor_at("exemplo.org/teste").charFormat().anchorHref(),
+                             "https://exemplo.org/teste")
+            QTest.mouseClick(w.subtitle, Qt.MouseButton.LeftButton, pos=QPoint(12, w.subtitle.height() // 2))
+            self.assertIn("https://exemplo.org/teste", question.call_args.args[2])
+            browser.assert_not_called()
+            self.receive(":Ana!a@h TOPIC #lab :\x0304www.\x02exemplo\x02.org/novo\x0f.")
+            w.render()
+            self.app.processEvents()
+            QTest.mouseClick(w.subtitle, Qt.MouseButton.LeftButton, pos=QPoint(12, w.subtitle.height() // 2))
+            browser.assert_called_once_with(QUrl("https://www.exemplo.org/novo"))
+            self.assertEqual(question.call_count, 2)
+            self.receive(":Ana!a@h TOPIC #lab :Tópico sem link")
+            self.assertEqual(w.subtitle.textFormat(), Qt.TextFormat.PlainText)
+
+    def test_topic_metadata_survives_switches_and_uses_set_time_instead_of_join_time(self):
+        w, s = self.window, self.session
+        when = datetime(2022, 12, 25, 14, 37)
+        reply = f"@time=2026-01-03T12:00:00Z :irc 333 eu #LAB Ana!user@host {int(when.timestamp())}"
+        self.receive(":irc 332 eu #lab :\x02Olá\x02 https://exemplo.org", reply, reply)
+        info = "Tópico definido por Ana · 25/12/2022 14:37"
+        self.assertTrue(w.topic_details.isVisible())
+        self.assertEqual(w.topic_details.text(), info)
+        self.assertEqual(w.chat.toPlainText().count(info), 1)
+        self.assertNotIn("user@host", w.chat.toPlainText())
+        self.assertIn('href="https://exemplo.org"', w.subtitle.text())
+        self.receive(":eu!u@h JOIN #outro", ":irc 332 eu #outro :Outro tópico")
+        self.assertTrue(w.topic_details.isHidden())
+        w.open_conv(s, "#lab")
+        w.toggle_theme()
+        self.assertEqual(w.topic_details.text(), info)
+        self.assertTrue(w.topic_details.isVisible())
+        w.open_conv(s, "Ana")
+        self.assertTrue(w.topic_details.isHidden())
+        w.open_conv(s, "#lab")
+        w.on_status(s.profile.id, s.token, "Desconectado", False)
+        self.assertTrue(w.topic_details.isHidden())
+        self.assertFalse(s.convs["#lab"].topic_info)
+
+    def test_live_topic_time_and_removal(self):
+        w = self.window
+        stamp = "2025-03-01T01:15:59+00:00"
+        self.receive(":irc 332 eu #lab :Mesmo título", ":irc 333 eu #lab Leo 1600000000",
+                     f"@time={stamp} :Bia!u@host TOPIC #lab :Mesmo título")
+        local = datetime.fromisoformat(stamp).astimezone().strftime("%d/%m/%Y %H:%M")
+        self.assertEqual(w.topic_details.text(), f"Tópico definido por Bia · {local}")
+        self.assertIn(f"{local} · Mesmo título", w.chat.toPlainText())
+        self.receive(":Ana!u@h TOPIC #lab :Alterado sem data")
+        self.assertEqual(w.topic_details.text(), "Tópico definido por Ana")
+        self.receive(":Ana!u@h TOPIC #lab :", ":irc 333 eu #lab Antigo 1600000000")
+        self.assertTrue(w.topic_details.isHidden())
+        self.assertEqual(w.subtitle.text(), "Canal sem tópico")
+        self.assertNotIn("Antigo", w.chat.toPlainText())
+
+    def test_missing_invalid_and_late_topic_metadata_never_invents_a_date(self):
+        w = self.window
+        self.receive(":irc 332 eu #lab :Olá")
+        self.assertTrue(w.topic_details.isHidden())
+        for value in ("", "0", "-1", "?", "9" * 100):
+            self.receive(f":irc 333 eu #lab Ana!a@b {value}")
+            self.assertEqual(w.topic_details.text(), "Tópico definido por Ana")
+        self.receive(":irc 331 eu #lab :No topic")
+        self.assertTrue(w.topic_details.isHidden())
+        self.receive(":eu!u@h PART #lab", ":irc 333 eu #lab Leo 1600000000")
+        self.assertNotIn("#lab", self.session.convs)
+
+    def test_formatted_addresses_survive_theme_change_and_inline_bold(self):
+        self.submit(client_message())
+        for _ in range(2):
+            for part in ("nexusirc.gsehnen", ".gsehnen.com.br"):
+                cursor = self.cursor_at(part)
+                self.assertEqual(cursor.charFormat().anchorHref(), "https://nexusirc.gsehnen.com.br")
+            self.assertGreater(self.cursor_at("github.com").charFormat().fontWeight(), 500)
+            self.assertEqual(self.cursor_at("/gsehnen/").charFormat().anchorHref(),
+                             "https://github.com/gsehnen/NexusIRC")
+            self.window.toggle_theme()
+
+    def test_exclude_unsupported_links_and_warn_on_browser_failure(self):
+        w = self.window
+        urls = ("file:///tmp/example", "javascript:alert(1)", "ftp://example.org",
+                "https://", "https://user@host.test", "http://a.test:70000")
+        self.assertEqual(list(web_links(" ".join(urls))), [])
+        with patch("nexusirc.app.QDesktopServices.openUrl", return_value=False) as browser, \
+                patch.object(QMessageBox, "warning") as warning, \
+                patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as question:
+            for url in urls:
+                w.subtitle.linkActivated.emit(url)
+                w.chat.anchorClicked.emit(QUrl(url))
+            question.assert_not_called()
+            browser.assert_not_called()
+            w.chat.anchorClicked.emit(QUrl("http://example.org/"))
+            browser.assert_called_once()
+            warning.assert_called_once()
+
+    def test_balanced_url_punctuation_and_escaped_text(self):
+        text = "Veja (https://example.org/wiki/IRC_(app)). <https://example.net/a?x=a&y=b>"
+        self.assertEqual([href for _, _, href in web_links(text)],
+                         ["https://example.org/wiki/IRC_(app)", "https://example.net/a?x=a&y=b"])
+        self.receive(':Ana!a@h PRIVMSG #lab :<a href="nick:Outro">aqui</a> www.example.org')
+        self.assertFalse(self.cursor_at("aqui").charFormat().isAnchor())
+        self.assertEqual(self.cursor_at("www.example.org").charFormat().anchorHref(), "https://www.example.org")
 
     def test_click_sender_and_receive_result_in_whois_view(self):
         w, s = self.window, self.session

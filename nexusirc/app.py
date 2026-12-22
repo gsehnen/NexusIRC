@@ -8,25 +8,28 @@ from datetime import datetime
 from html import escape
 from urllib.parse import quote
 from PySide6.QtCore import Qt, QObject, Signal, QTimer, QStringListModel, QUrl, QEvent
-from PySide6.QtGui import QColor, QKeySequence, QShortcut, QTextCursor, QIcon
+from PySide6.QtGui import QColor, QKeySequence, QShortcut, QTextCursor, QIcon, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame, QVBoxLayout, QHBoxLayout, QSplitter,
     QLabel, QPushButton, QTreeWidgetItem, QListWidget, QLineEdit, QTextBrowser,
     QDialog, QFormLayout, QDialogButtonBox, QSpinBox, QCheckBox, QComboBox, QMessageBox,
-    QInputDialog, QMenu, QSystemTrayIcon, QCompleter, QListWidgetItem
+    QInputDialog, QMenu, QSystemTrayIcon, QCompleter, QListWidgetItem, QFileDialog, QScrollArea
 )
 from . import __version__
-from .config import Profile, History, load_profiles, save_profiles
-from .network import IRCConnection
+from .config import Profile, History, first_profile, load_profiles, save_profiles, export_profiles
+from .network import IRCConnection, certificate_for, fingerprint
+from .sharing import client_message, system_message
+from .tools import (alerts_menu, alert_allowed, NetworkList, MentionsDialog, BansDialog,
+                    update_list, valid_word)
 from .protocol import ChannelModes, command_line, clean_text, fold, atom, pack, SERVICES, DEFAULT_QUIT
 from .catalog import OPER_CATALOG, classify
 from .protocol import CTCP_COMMANDS, ctcp_message, ctcp_request, is_oper_notice, mentions
-from .channel import can_edit_topic, member_actions, member_command, update_restrictions
+from .channel import can_edit_topic, can_manage_bans, member_actions, member_command, update_restrictions
 from .aliases import AliasDialog, expand_alias
 from .logs import LogsDialog
 from .theme import DARK, LIGHT, nick_style
 from .formatting import TOKEN, render as render_formatting
-from .richtext import IrcLineEdit, TopicDialog, label_html
+from .richtext import IrcLineEdit, TopicDialog, label_html, web_links, web_url
 from .icons import ICON, TOOLBAR_ICON_SIZE, app_icon, symbol, menu_icons, update_dock
 from .sidebar import ConversationTree, ConversationGroup, GENERAL, BOTS, CHANNELS, PRIVATE, GROUPS, UNREAD_ROLE
 from .auth import KeyringError, OperSettings, forget_profile, secret, secret_id
@@ -43,9 +46,46 @@ CHAN = "#&+!"
 def informational(name):
     return name in (STATUS, ALERTS, OPER_STATUS) or name.startswith(WHOIS)
 
+
+def message_time(message):
+    stamp = message.tags.get("time")
+    if stamp:
+        try:
+            return datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone().strftime("%d/%m/%Y %H:%M")
+        except (ValueError, OverflowError, OSError):
+            pass
+    return None
+
+
+def topic_info(setter, stamp):
+    author = clean_text(setter).split("!", 1)[0].split("@", 1)[0]
+    label = f"Tópico definido por {author}" if author else "Tópico definido"
+    return f"{label} · {stamp}" if stamp else label
+
+
+def topic_time(value):
+    """333 carries the time the topic was set, distinct from the reply's own time."""
+    try:
+        seconds = int(value)
+        if seconds > 0:
+            return datetime.fromtimestamp(seconds).strftime("%d/%m/%Y %H:%M")
+    except (ValueError, OverflowError, OSError):
+        pass
+    return None
+
+
+def with_reason(session, nick, event, params):
+    """Keep the server's original reason and IRC formatting, including for services."""
+    reason = " ".join(params)
+    if not clean_text(reason).strip() or session.ignores(nick):
+        return event
+    return f"{event} · {reason}"
+
+
 class Bridge(QObject):
     message = Signal(str, object, object)
     status = Signal(str, object, str, bool)
+    certificate = Signal(str, object, str, object)
 
 @dataclass
 class Conversation:
@@ -54,6 +94,7 @@ class Conversation:
     rows: deque = field(default_factory=lambda: deque(maxlen=600))
     nicks: dict = field(default_factory=dict)
     topic: str = ""
+    topic_info: str = ""
     unread: int = 0
     names_pending: bool = False
     mentioned: bool = False
@@ -68,6 +109,7 @@ class Conversation:
         self.names_pending = False
         self.topic_known = False
         self.topic = ""
+        self.topic_info = ""
         self.restrictions = {"t"}
 
 @dataclass
@@ -104,6 +146,9 @@ class Session:
     def is_service(self, name):
         return name.startswith("*") or self.key(name) in {self.key(bot) for bot in self.profile.services.values()}
 
+    def ignores(self, nick):
+        return self.key(nick) != self.key(self.nick) and any(self.key(nick) == self.key(n) for n in self.profile.ignored)
+
     def group_for(self, name):
         if name in (ALERTS, OPER_STATUS):
             return GENERAL
@@ -126,22 +171,40 @@ def muted(text):
     lab.setWordWrap(True)
     return lab
 
+
+def store_server_password(profile, password):
+    if not profile.tls:
+        raise ValueError("Senhas exigem TLS.")
+    pack("PASS :" + password)
+    secret(profile, "pass", password)
+    profile.saved_pass = True
+    profile.ask_pass = False
+
+
 class ProfileDialog(QDialog):
     def __init__(self, parent=None, profile=None):
         super().__init__(parent)
         self.setWindowTitle("Configuração de rede")
-        self.resize(600, 690)
+        self.resize(620, min(750, self.screen().availableGeometry().height() - 80))
         self.old = profile or Profile()
         p = self.old
         layout = QVBoxLayout(self)
         heading=QLabel("Editar perfil" if profile else "Nova rede"); heading.setObjectName("heading"); layout.addWidget(heading)
         layout.addWidget(muted("Salve o perfil e use Conectar. As alterações de conexão valem a partir da próxima conexão."))
-        form = QFormLayout(); layout.addLayout(form)
+        scroll = QScrollArea()
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        fields = QWidget()
+        scroll.setWidget(fields)
+        layout.addWidget(scroll)
+        form = QFormLayout(fields)
+        form.setContentsMargins(0, 4, 8, 4)
         self.fields = {}
         for key, label in [("name","Nome da rede"),("host","Host"),("nick","Nickname"),("user","Ident / usuário"),
                            ("realname","Nome real"),("channels","Canais ao conectar"),("sasl_user","Conta SASL"),
                            ("quit_message","Mensagem de saída")]:
-            e = QLineEdit(str(getattr(p,key))); form.addRow(label,e); self.fields[key]=e
+            editor = IrcLineEdit if key == "quit_message" else QLineEdit
+            e = editor(str(getattr(p,key))); form.addRow(label,e); self.fields[key]=e
             if key == "nick":
                 self.nick_password = QLineEdit()
                 self.nick_password.setEchoMode(QLineEdit.EchoMode.Password)
@@ -153,13 +216,37 @@ class ProfileDialog(QDialog):
                     form.addRow(self.forget_nick)
         self.fields["host"].setPlaceholderText("irc.exemplo.net")
         self.fields["channels"].setPlaceholderText("#linux, #brasil")
-        self.fields["quit_message"].setPlaceholderText(DEFAULT_QUIT)
+        if p.quit_message == DEFAULT_QUIT:
+            self.fields["quit_message"].clear()
+        self.fields["quit_message"].setPlaceholderText(clean_text(DEFAULT_QUIT).strip())
         self.fields["quit_message"].setToolTip("Mensagem pública de QUIT. Deixe em branco para usar a despedida padrão.")
         self.port=QSpinBox(); self.port.setRange(1,65535); self.port.setValue(p.port); form.addRow("Porta",self.port)
         self.tls=QCheckBox("Conectar com TLS e validar certificado"); self.tls.setChecked(p.tls); form.addRow("Segurança",self.tls)
+        self.forget_certificate = QCheckBox("Esquecer certificado autoassinado desta rede")
+        if p.trusted_certificate:
+            form.addRow(self.forget_certificate)
+            try:
+                self.forget_certificate.setToolTip("SHA-256\n" + fingerprint(p.trusted_certificate["pem"]))
+            except (KeyError, TypeError, ValueError):
+                self.forget_certificate.setToolTip("Certificado inválido")
+        self.server_password = QLineEdit()
+        self.server_password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.server_password.setPlaceholderText("Deixe em branco para manter a senha salva" if p.saved_pass
+                                                else "Senha ou usuário/rede:senha · salvar no chaveiro")
+        form.addRow("Senha PASS / ZNC", self.server_password)
+        self.forget_pass = QCheckBox("Apagar senha PASS / ZNC")
+        if p.saved_pass:
+            form.addRow(self.forget_pass)
+        self.forget_pass.toggled.connect(self.server_password.setDisabled)
         self.ask_pass = QCheckBox("Pedir senha PASS / ZNC ao conectar")
-        self.ask_pass.setChecked(p.ask_pass)
+        self.ask_pass.setChecked(p.ask_pass and not p.saved_pass)
         form.addRow(self.ask_pass)
+        self.server_password.textChanged.connect(self.update_pass_options)
+        self.forget_pass.toggled.connect(self.update_pass_options)
+        self.update_pass_options()
+        self.auto_connect = QCheckBox("Conectar a esta rede ao abrir o NexusIRC")
+        self.auto_connect.setChecked(p.auto_connect)
+        form.addRow(self.auto_connect)
         self.reconnect=QCheckBox("Reconectar automaticamente"); self.reconnect.setChecked(p.reconnect); form.addRow(self.reconnect)
         self.history=QCheckBox("Guardar logs de canais e privados neste computador"); self.history.setChecked(p.history); form.addRow(self.history)
         box=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)
@@ -168,25 +255,43 @@ class ProfileDialog(QDialog):
         box.accepted.connect(self.validate); box.rejected.connect(self.reject); layout.addWidget(box)
         self.result_profile=None
 
+    def update_pass_options(self):
+        saved = self.old.saved_pass or bool(self.server_password.text())
+        self.ask_pass.setVisible(self.forget_pass.isChecked() or not saved)
+
     def validate(self):
         values={k:e.text().strip() for k,e in self.fields.items()}
+        password = "" if self.forget_pass.isChecked() else self.server_password.text()
+        ask_pass = not self.ask_pass.isHidden() and self.ask_pass.isChecked()
         try:
             for k in ("name","host","nick","user"):
                 if not values[k]: raise ValueError(f"Preencha {k}.")
             atom(values["nick"]); atom(values["user"])
             if any(c.isspace() for c in values["host"]): raise ValueError("Host inválido.")
-            if not self.tls.isChecked() and (self.ask_pass.isChecked() or values["sasl_user"] or self.nick_password.text()):
+            if not self.tls.isChecked() and (ask_pass or password or values["sasl_user"] or self.nick_password.text()):
                 raise ValueError("Senhas exigem TLS.")
             values["quit_message"] = values["quit_message"] or DEFAULT_QUIT
             for line in [f"NICK {values['nick']}",f"USER {values['user']} 0 * :{values['realname']}",
                          f"QUIT :{values['quit_message']}"]:
                 pack(line)
-            p=replace(self.old,**values,ask_pass=self.ask_pass.isChecked(),port=self.port.value(),tls=self.tls.isChecked(),reconnect=self.reconnect.isChecked(),history=self.history.isChecked())
+            p=replace(self.old,**values,ask_pass=ask_pass,port=self.port.value(),tls=self.tls.isChecked(),reconnect=self.reconnect.isChecked(),history=self.history.isChecked())
+            p.auto_connect = self.auto_connect.isChecked()
+            if (self.forget_certificate.isChecked() or not p.tls or
+                    (p.host.lower(), p.port) != (self.old.host.lower(), self.old.port)):
+                p.trusted_certificate = {}
+            if self.nick_password.text() and not self.forget_nick.isChecked():
+                pack(f"PRIVMSG {atom(p.services['ns'])} :IDENTIFY {self.nick_password.text()}")
+            if self.forget_pass.isChecked():
+                secret(self.old, "pass", "")
+                p.saved_pass = False
+            elif password:
+                store_server_password(p, password)
+            elif not p.tls or secret_id(self.old, "pass") != secret_id(p, "pass"):
+                p.saved_pass = False
             if self.forget_nick.isChecked():
                 secret(self.old, "nick", "")
                 p.identify_nick = False
             elif self.nick_password.text():
-                pack(f"PRIVMSG {atom(p.services['ns'])} :IDENTIFY {self.nick_password.text()}")
                 secret(p, "nick", self.nick_password.text())
                 p.identify_nick = True
             elif not p.tls or secret_id(self.old, "nick") != secret_id(p, "nick"):
@@ -204,7 +309,7 @@ class CredentialsDialog(QDialog):
         self.setWindowTitle(f"Conectar a {profile.name}")
         self.setMinimumWidth(420)
         form = QFormLayout(self)
-        form.addRow(muted(f"{profile.host}:{profile.port} · As senhas não serão salvas."))
+        form.addRow(muted(f"{profile.host}:{profile.port}"))
         self.password = QLineEdit()
         self.sasl = QLineEdit()
         for field in (self.password, self.sasl):
@@ -212,12 +317,16 @@ class CredentialsDialog(QDialog):
         if ask_pass:
             self.password.setPlaceholderText("Senha ou usuário/rede:senha")
             form.addRow("PASS / ZNC", self.password)
+            self.remember_pass = QCheckBox("Salvar PASS / ZNC no chaveiro do sistema")
+            form.addRow(self.remember_pass)
         if profile.sasl_user:
             form.addRow(f"SASL ({profile.sasl_user})", self.sasl)
+            form.addRow(muted("A senha SASL será usada apenas nesta sessão."))
         box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         connect = box.button(QDialogButtonBox.StandardButton.Ok)
         connect.setText("Conectar")
         connect.setIcon(symbol("power", parent.dark))
+        box.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
         form.addRow(box)
@@ -314,9 +423,12 @@ class MainWindow(QMainWindow):
         self.profiles=load_profiles()
         self.sessions={}
         self.history=History()
+        self.mentions = deque(maxlen=300)
+        self.bans = None
         self.bridge=Bridge()
         self.bridge.message.connect(self.on_message)
         self.bridge.status.connect(self.on_status)
+        self.bridge.certificate.connect(self.confirm_certificate)
         self.current=(None,None)
         self.dark=True
         self.badge_count = 0
@@ -338,9 +450,15 @@ class MainWindow(QMainWindow):
         settings = QPushButton("Configurações")
         self.settings = QMenu(settings)
         self.edit_action = self.settings.addAction("Editar perfil…", self.edit_profile)
+        self.favorites_action = self.settings.addAction("Favoritos…", lambda: self.manage_list(True))
+        self.ignored_action = self.settings.addAction("Ignorados…", lambda: self.manage_list(False))
         self.alias_action = self.settings.addAction("Aliases…", self.edit_aliases)
         self.services_action = self.settings.addAction("Nomes dos serviços…", self.edit_services)
         self.oper_action = self.settings.addAction("IRCop…", self.show_oper)
+        self.settings.addSeparator()
+        self.settings.addAction("Menções…", self.show_mentions)
+        self.alerts = alerts_menu(self)
+        self.export_action = self.settings.addAction("Exportar perfis…", self.export_settings)
         self.settings.addSeparator()
         self.updates = UpdatesDialog(self)
         self.settings.addAction("Atualizações…", self.updates.check)
@@ -380,10 +498,18 @@ class MainWindow(QMainWindow):
         titles.addWidget(self.private_btn)
         h.addLayout(titles)
         self.subtitle=muted("Adicione uma rede IRC ou sua ZNC para começar.")
-        self.subtitle.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        h.addWidget(self.subtitle); c.addWidget(header)
+        self.subtitle.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
+                                              Qt.TextInteractionFlag.LinksAccessibleByMouse |
+                                              Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.subtitle.setOpenExternalLinks(False)
+        self.subtitle.linkActivated.connect(self.open_external_link)
+        h.addWidget(self.subtitle)
+        self.topic_details = muted("")
+        self.topic_details.hide()
+        h.addWidget(self.topic_details)
+        c.addWidget(header)
         self.chat=QTextBrowser(); self.chat.setOpenExternalLinks(False); self.chat.setOpenLinks(False); c.addWidget(self.chat,1)
-        self.chat.anchorClicked.connect(self.chat_nick_clicked)
+        self.chat.anchorClicked.connect(self.chat_link_clicked)
         self.chat.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.chat.customContextMenuRequested.connect(self.chat_menu)
         self.preview = QLabel()
@@ -425,8 +551,26 @@ class MainWindow(QMainWindow):
         if not self.profiles:
             self.welcome()
 
+    def setup_first_run(self):
+        if self.profiles:
+            for p in list(self.profiles):
+                if p.auto_connect and p.id in self.sessions:
+                    self.connect_session(self.sessions[p.id])
+            return
+        try:
+            profile = first_profile()
+        except OSError as exc:
+            QMessageBox.warning(self, "Configuração inicial", f"Não foi possível criar a rede. {exc}")
+            return
+        if profile:
+            self.profiles.append(profile)
+            s = self.add_profile(profile)
+            self.tree.setCurrentItem(s.item)
+            self.start(s, "", "")
+
     def welcome(self):
         self.heading.setText("Bem-vindo ao NexusIRC")
+        self.topic_details.hide()
         self.subtitle.setTextFormat(Qt.TextFormat.PlainText)
         self.subtitle.setText("Adicione uma rede IRC ou sua ZNC para começar.")
         self.chat.setHtml("<h2 style='color:#b3baff'>Seu IRC, do seu jeito.</h2><p>Crie um perfil para entrar em uma rede ou conectar sua ZNC.</p><p>Abra Configurações para personalizar seus aliases e acessar as ferramentas de IRCop.</p>")
@@ -474,28 +618,51 @@ class MainWindow(QMainWindow):
         if not s:
             self.new_network()
             return
+        self.connect_session(s)
+
+    def connect_session(self, s):
         if s.running():
             return
         profile = self.saved_profile(s)
         password = sasl = ""
+        if not profile.tls and (profile.saved_pass or profile.ask_pass or profile.sasl_user):
+            QMessageBox.warning(self, "Configuração", "Ative TLS no perfil para conectar com senha.")
+            return
         if not profile.tls and QMessageBox.question(
                 self, "Conexão sem TLS", "O tráfego ficará em texto aberto. Continuar?"
         ) != QMessageBox.StandardButton.Yes:
             return
-        if profile.ask_pass or profile.sasl_user:
-            dialog = CredentialsDialog(self, profile, profile.ask_pass)
+        ask_pass = profile.ask_pass and not profile.saved_pass
+        if ask_pass or profile.sasl_user:
+            dialog = CredentialsDialog(self, profile, ask_pass)
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
-            password, sasl = dialog.password.text(), dialog.sasl.text()
+            sasl = dialog.sasl.text()
             if profile.sasl_user and not sasl:
                 QMessageBox.warning(self, "SASL", "Informe a senha SASL.")
                 return
+            if ask_pass:
+                password = dialog.password.text()
+                if not password:
+                    QMessageBox.warning(self, "PASS / ZNC", "Informe a senha PASS / ZNC.")
+                    return
+                if dialog.remember_pass.isChecked():
+                    try:
+                        store_server_password(profile, password)
+                    except (ValueError, KeyringError) as exc:
+                        QMessageBox.warning(self, "PASS / ZNC", str(exc))
+                        return
+                    self.persist()
         s.profile, s.nick = profile, profile.nick
         self.start(s, password, sasl)
 
     def start(self,s,password,sasl):
         profile = replace(s.profile, services=dict(s.profile.services))
         try:
+            if profile.saved_pass and not password:
+                password = secret(profile, "pass") if profile.tls else ""
+                if not password:
+                    raise KeyringError("Senha PASS / ZNC não encontrada. Atualize a senha em Editar perfil.")
             nick_password = secret(profile, "nick") if profile.tls and profile.identify_nick else ""
             oper_password = secret(profile, "oper") if profile.tls and profile.auto_oper else ""
         except KeyringError as exc:
@@ -507,8 +674,40 @@ class MainWindow(QMainWindow):
         pid=s.profile.id; token=object(); s.token=token
         s.client=IRCConnection(profile,password,sasl,lambda m:self.bridge.message.emit(pid,token,m),
                                lambda t,r:self.bridge.status.emit(pid,token,t,r),
-                               nick_password=nick_password, oper_password=oper_password)
+                               nick_password=nick_password, oper_password=oper_password,
+                               on_certificate=lambda pem, result: self.bridge.certificate.emit(pid, token, pem, result))
         s.client.start(); self.refresh_controls()
+
+    def confirm_certificate(self, pid, token, pem, result):
+        approved = False
+        try:
+            s = self.sessions.get(pid)
+            if not s or s.token is not token or s.client.stop_event.is_set():
+                return
+            p = s.profile
+            pin = certificate_for(p, pem)
+            digest = fingerprint(pem)
+            text = (f"O servidor {escape(p.host)}:{p.port} apresentou um certificado autoassinado.\n\n"
+                    f"Impressão digital SHA-256\n{digest[:47]}\n{digest[48:]}\n\n"
+                    "Confirme os números com o administrador por outro meio. Se forem diferentes ou "
+                    "você não puder conferir, escolha Não. Aceitar um certificado falso pode expor suas senhas.\n\n"
+                    "Confiar somente neste certificado para este servidor e porta?")
+            if QMessageBox.question(self, "Verificar certificado TLS", text,
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+            saved = self.saved_profile(s)
+            if (self.sessions.get(pid) is not s or s.token is not token or s.client.stop_event.is_set()
+                    or not saved.tls or certificate_for(saved, pem) != pin):
+                return
+            save_profiles([replace(row, trusted_certificate=pin) if row.id == pid else row
+                           for row in self.profiles])
+            saved.trusted_certificate = p.trusted_certificate = pin
+            approved = True
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Certificado TLS", f"Não foi possível confirmar o certificado. {exc}")
+        finally:
+            result.put(approved)
 
     def persist(self):
         try: save_profiles(self.profiles)
@@ -544,6 +743,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Remover rede", f"Não foi possível remover a rede. {exc}")
             return
         self.profiles = remaining
+        self.mentions = deque((row for row in self.mentions if row[0] != pid), maxlen=300)
         del self.sessions[pid]
         s.ready = s.oper = False
         s.away_pending = s.announcement = None
@@ -634,6 +834,8 @@ class MainWindow(QMainWindow):
         conv = s.convs.get(key)
         if not conv or conv.name == STATUS:
             return
+        if self.bans and self.bans.conv is conv:
+            self.bans.reject()
         conv.leave()
         group = conv.item.parent()
         if self.current == (s.profile.id, conv.name):
@@ -704,6 +906,8 @@ class MainWindow(QMainWindow):
             sender = prefix + sender
         row = (stamp[-5:], sender, body, highlight)
         conv.rows.append(row)
+        if highlight and not outgoing and self.history_allowed(s, name):
+            self.mentions.append((s.profile.id, conv.name, stamp, sender, body))
         if save and self.history_allowed(s, name):
             key = s.key(name)
             saved = False
@@ -726,9 +930,10 @@ class MainWindow(QMainWindow):
                 conv.mentioned = True
                 conv.attention += 1
                 self.update_badge()
-                QApplication.alert(self, 3000)
-                if self.tray:
-                    self.tray.showMessage(f"{s.profile.name} · {name}", f"Nova mensagem de {sender}")
+                if alert_allowed(self.alerts, highlight, private):
+                    QApplication.alert(self, 3000)
+                    if self.tray:
+                        self.tray.showMessage(f"{s.profile.name} · {name}", f"Nova mensagem de {sender}")
             self.set_item_label(s, conv)
 
     def update_toolbar_icons(self):
@@ -790,22 +995,26 @@ class MainWindow(QMainWindow):
             background, ink = ("#453822", "#ffda78") if self.dark else ("#fff0c2", "#734900")
             style = f"background-color:{background};"
             time += f'&nbsp;&nbsp;<b style="color:{ink}">@ menção</b>'
+        links = web_links(body) if s and s.is_channel(name) else ()
         return (f'<p style="{style}margin:5px 0"><span style="{style}">{time}&nbsp;&nbsp;{author}&nbsp;&nbsp;'
-                f'<span style="color:{text_color}">{self.format_text(body, background)}</span></span></p>')
+                f'<span style="color:{text_color}">{self.format_text(body, background, links=links)}</span></span></p>')
 
     def append_html(self,*row):
         bar=self.chat.verticalScrollBar(); bottom=bar.maximum()-bar.value()<50
         self.chat.append(self.row_html(*row))
         if bottom: bar.setValue(bar.maximum())
 
-    def format_text(self, text, background=None):
+    def format_text(self, text, background=None, *, links=()):
         return render_formatting(text, foreground="#dce4f0" if self.dark else "#233147",
-                                 background=background or ("#101520" if self.dark else "#ffffff"))
+                                 background=background or ("#101520" if self.dark else "#ffffff"), links=links)
 
     def display_topic(self, conv):
-        if TOKEN.search(conv.topic):
+        self.topic_details.setText(conv.topic_info)
+        self.topic_details.setVisible(bool(conv.topic_info))
+        links = list(web_links(conv.topic))
+        if links or TOKEN.search(conv.topic):
             self.subtitle.setTextFormat(Qt.TextFormat.RichText)
-            self.subtitle.setText(label_html(self.subtitle, conv.topic))
+            self.subtitle.setText(label_html(self.subtitle, conv.topic, links=links))
         else:
             self.subtitle.setTextFormat(Qt.TextFormat.PlainText)
             self.subtitle.setText(conv.topic or ("Canal sem tópico" if conv.topic_known else "Tópico indisponível"))
@@ -816,6 +1025,7 @@ class MainWindow(QMainWindow):
         conv=self.get_conv(s,name)
         self.heading.setText(s.profile.name if name==STATUS else name.removeprefix("• "))
         self.subtitle.setTextFormat(Qt.TextFormat.PlainText)
+        self.topic_details.hide()
         if s.is_channel(name):
             self.display_topic(conv)
         elif name == STATUS:
@@ -846,8 +1056,9 @@ class MainWindow(QMainWindow):
             self.logs_btn.setEnabled(bool(self.sessions or self.history.archives()))
         except (OSError, sqlite3.Error):
             self.logs_btn.setEnabled(self.history.exists())
-        for action in (self.edit_action, self.alias_action, self.services_action):
+        for action in (self.edit_action, self.alias_action, self.services_action, self.favorites_action, self.ignored_action):
             action.setEnabled(bool(s))
+        self.export_action.setEnabled(bool(self.profiles))
         self.oper_action.setEnabled(bool(s))
         for b in (self.join_btn, self.query_btn, self.send_btn, self.entry, self.format_btn):
             b.setEnabled(ready)
@@ -904,6 +1115,8 @@ class MainWindow(QMainWindow):
             self.get_conv(s, ALERTS)
         else:
             s.away = ""
+            if self.bans and self.bans.session is s:
+                self.bans.reject()
             s.away_pending = s.announcement = None
             self.set_oper(s, False)
             s.whois.clear()
@@ -913,6 +1126,8 @@ class MainWindow(QMainWindow):
         self.add_row(s,STATUS,"•",status)
         if self.current[0]==pid:
             self.refresh_controls(); self.update_nicks()
+            if not ready and s.is_channel(self.current[1]):
+                self.display_topic(s.convs[s.key(self.current[1])])
             if not ready: QTimer.singleShot(300,self.refresh_controls)
 
     def on_message(self,pid,token,m):
@@ -921,8 +1136,10 @@ class MainWindow(QMainWindow):
         a=m.params; typ=m.command; nick=m.nick
         if typ == "TAGMSG":
             return
+        if self.bans and typ.isdigit() and self.bans.receive(s, typ, a):
+            return
         # Ignore delayed replies to NAMES, TOPIC or MODE after we left.
-        if a and s.departed:
+        if a and s.departed and typ != "QUIT":
             index = {"353": 2, "366": 1, "331": 1, "332": 1, "333": 1, "324": 1}.get(typ, 0)
             if len(a) > index:
                 key = s.key(a[index])
@@ -984,7 +1201,7 @@ class MainWindow(QMainWindow):
             return
         if typ=="JOIN" and a:
             ch=a[0]; conv=self.get_conv(s,ch)
-            conv.nicks[s.key(nick)]=nick; self.add_row(s,ch,"•",f"{nick} entrou")
+            conv.nicks[s.key(nick)]=nick; self.add_row(s,ch,"•",f"{nick} entrou", message_time(m))
             if s.key(nick) == s.key(s.nick):
                 conv.joined = True
                 if self.current[0] == pid:
@@ -992,19 +1209,34 @@ class MainWindow(QMainWindow):
                 if s.client and s.ready:
                     self.request_channel_info(s, conv, "MODE")
                     QTimer.singleShot(1500, self, lambda: self.request_channel_info(s, conv, "TOPIC"))
-        elif typ in ("PART","KICK") and a:
-            ch=a[0]; person=a[1] if typ=="KICK" and len(a)>1 else nick
-            if s.key(person) == s.key(s.nick):
-                self.remove_conversation(s, ch)
-                if typ == "KICK":
-                    reason = a[2] if len(a) > 2 else ""
-                    self.add_row(s, ALERTS, "•", f"{nick} removeu você de {ch} · {reason}")
+        elif typ in ("PART", "KICK") and a:
+            ch = a[0]
+            kick = typ == "KICK"
+            if not s.is_channel(ch) or (kick and len(a) < 2):
                 return
-            conv=self.get_conv(s,ch); conv.nicks.pop(s.key(person),None)
-            self.add_row(s,ch,"•",f"{person} saiu" if typ=="PART" else f"{person} removido por {nick}")
-        elif typ=="QUIT":
+            person = a[1] if kick else nick
+            own = s.key(person) == s.key(s.nick)
+            if kick:
+                target = "você" if own else person
+                text = with_reason(s, nick, f"{nick} removeu {target} de {ch} (KICK)", a[2:])
+            else:
+                text = with_reason(s, nick, f"{person} saiu de {ch}", a[1:])
+            if own:
+                self.remove_conversation(s, ch)
+                if kick:
+                    self.add_row(s, ALERTS, "•", text, message_time(m))
+                return
+            conv = self.get_conv(s, ch)
+            conv.nicks.pop(s.key(person), None)
+            self.add_row(s, ch, "•", text, message_time(m))
+        elif typ == "QUIT":
+            key = s.key(nick)
+            text = with_reason(s, nick, f"{nick} desconectou", a)
+            stamp = message_time(m)
             for conv in list(s.convs.values()):
-                if conv.nicks.pop(s.key(nick),None):self.add_row(s,conv.name,"•",f"{nick} desconectou")
+                shared = conv.nicks.pop(key, None) is not None
+                if shared or (s.key(conv.name) == key and s.group_for(conv.name) == PRIVATE):
+                    self.add_row(s, conv.name, "•", text, stamp)
         elif typ=="NICK" and a:
             new=a[0]
             for conv in s.convs.values():
@@ -1012,7 +1244,7 @@ class MainWindow(QMainWindow):
                 if old:
                     prefix=old[:len(old)-len(old.lstrip(s.ranks.prefixes))]
                     conv.nicks[s.key(new)]=prefix+new
-                    self.add_row(s,conv.name,"•",f"{nick} agora é {new}")
+                    self.add_row(s,conv.name,"•",f"{nick} agora é {new}", message_time(m))
             if s.key(nick)==s.key(s.nick):s.nick=new
         elif typ=="353" and len(a)>=4:
             conv=self.get_conv(s,a[2])
@@ -1034,20 +1266,33 @@ class MainWindow(QMainWindow):
             else:
                 return
             conv = self.get_conv(s, target)
-            if not conv.topic_known or conv.topic != topic:
-                label = f"{nick} alterou o tópico" if typ == "TOPIC" else "Tópico"
-                self.add_row(s, target, "•", f"{label} · {topic}" if topic else "Canal sem tópico")
+            changed = not conv.topic_known or conv.topic != topic
+            stamp = message_time(m)
+            if typ == "TOPIC":
+                conv.topic_info = topic_info(nick, stamp) if topic else ""
+                text = f"{conv.topic_info} · {topic}" if topic else f"{nick} removeu o tópico"
+                self.add_row(s, target, "•", text, stamp)
+            elif changed:
+                conv.topic_info = ""
+                self.add_row(s, target, "•", f"Tópico · {topic}" if topic else "Canal sem tópico", stamp)
             conv.topic, conv.topic_known = topic, True
             if self.current == (pid, conv.name):
                 self.display_topic(conv)
         elif typ == "333" and len(a) >= 3:
-            conv = self.get_conv(s, a[1])
-            self.add_row(s, conv.name, "•", f"Tópico definido por {clean_text(a[2]).split('!')[0]}")
+            conv = s.convs.get(s.key(a[1]))
+            if not conv or not conv.topic:
+                return
+            info = topic_info(a[2], topic_time(a[3]) if len(a) > 3 else None)
+            if conv.topic_info != info:
+                conv.topic_info = info
+                self.add_row(s, conv.name, "•", info, message_time(m))
+                if self.current == (pid, conv.name):
+                    self.display_topic(conv)
         elif typ == "324" and len(a) >= 3:
             conv = self.get_conv(s, a[1])
             update_restrictions(conv.restrictions, a[2], snapshot=True)
         elif typ=="MODE" and a:
-            self.add_row(s,a[0],"•",f"{nick} MODE {' '.join(a)}")
+            self.add_row(s,a[0],"•",f"{nick} MODE {' '.join(a)}", message_time(m))
             if s.is_channel(a[0]) and len(a) > 1:
                 conv = self.get_conv(s, a[0])
                 update_restrictions(conv.restrictions, a[1])
@@ -1078,18 +1323,15 @@ class MainWindow(QMainWindow):
     def receive_text(self, s, m):
         target, body = m.params[:2]
         nick = m.nick
+        if nick and s.ignores(nick):
+            return
         notice = m.command == "NOTICE"
         channel = target if s.is_channel(target) else target.lstrip(s.ranks.prefixes)
         is_channel = s.is_channel(channel)
         if is_channel and s.key(channel) in s.departed:
             return
         service = s.is_service(nick)
-        stamp = None
-        if m.tags.get("time"):
-            try:
-                stamp = datetime.fromisoformat(m.tags["time"].replace("Z", "+00:00")).astimezone().strftime("%d/%m/%Y %H:%M")
-            except ValueError:
-                pass
+        stamp = message_time(m)
         ctcp = ctcp_message(body, notice)
         if ctcp:
             self.add_row(s, nick if not is_channel and nick else ALERTS, "•", ctcp, stamp)
@@ -1383,6 +1625,109 @@ class MainWindow(QMainWindow):
             self.render()
             self.persist()
 
+    def export_settings(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Exportar redes e canais sem senhas · escolha um arquivo novo",
+            "NexusIRC-perfis.json", "Perfis JSON (*.json)",
+            options=QFileDialog.Option.DontConfirmOverwrite)
+        if not path:
+            return
+        try:
+            export_profiles(self.profiles, path)
+        except FileExistsError:
+            QMessageBox.warning(self, "Exportar perfis", "O arquivo já existe. Escolha um nome novo.")
+        except OSError as exc:
+            QMessageBox.warning(self, "Exportar perfis", str(exc))
+        else:
+            self.statusBar().showMessage("Perfis exportados sem senhas, aliases ou logs.", 5000)
+
+    def show_mentions(self):
+        dialog = MentionsDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def manage_list(self, favorites):
+        s, _ = self.active()
+        if s:
+            dialog = NetworkList(self, s, favorites)
+            dialog.exec()
+            dialog.deleteLater()
+
+    def ignore_action(self, menu, s, nick):
+        if (not valid_word(nick) or s.is_service(nick) or s.key(nick) == s.key(s.nick)
+                or s.is_channel(nick) or informational(nick)):
+            return
+        ignored = s.ignores(nick)
+        def toggle():
+            values = [n for n in s.profile.ignored if s.key(n) != s.key(nick)]
+            if not ignored:
+                values.append(nick)
+            update_list(self, s, "ignored", values)
+        menu.addAction("Deixar de ignorar" if ignored else "Ignorar nick", toggle)
+
+    def channel_actions(self, menu, s, name):
+        if not valid_word(name) or ":" in name:
+            return
+        saved = self.saved_profile(s)
+        favorite = any(s.key(name) == s.key(ch) for ch in saved.favorites)
+        def toggle():
+            values = [ch for ch in saved.favorites if s.key(ch) != s.key(name)]
+            if not favorite:
+                values.append(name)
+            update_list(self, s, "favorites", values)
+            if not favorite:
+                self.statusBar().showMessage("Canal salvo. Ajuste a entrada automática em Configurações → Favoritos.", 6000)
+        menu.addAction("Remover dos favoritos" if favorite else "Adicionar aos favoritos", toggle)
+        conv = s.convs.get(s.key(name))
+        if can_manage_bans(s, conv):
+            menu.addAction("Banimentos…", lambda: self.manage_bans(s, conv))
+
+    def manage_bans(self, s, conv):
+        if not can_manage_bans(s, conv) or self.bans:
+            return
+        self.bans = BansDialog(self, s, conv)
+        try:
+            self.bans.reload()
+            self.bans.exec()
+        finally:
+            self.bans.deleteLater()
+            self.bans = None
+
+    def can_share(self, s, name):
+        if (not s or not s.ready or not name or informational(name) or s.is_service(name)
+                or "," in name or name.startswith(("$", ":")) or any(c.isspace() for c in name)):
+            return False
+        conv = s.convs.get(s.key(name))
+        return bool(conv and (not s.is_channel(name) or conv.joined))
+
+    def share_actions(self, menu, s, name):
+        if not self.can_share(s, name):
+            return
+        menu.addSeparator()
+        for label, make_text, icon in (
+                ("Oferecer NexusIRC…", client_message, "chat"),
+                ("Informações da máquina…", system_message, "pulse")):
+            action = menu.addAction(label, lambda checked=False, make=make_text: self.share(s, name, make()))
+            action.setIcon(symbol(icon, self.dark))
+        menu.addSeparator()
+
+    def share(self, s, name, message):
+        if not self.can_share(s, name):
+            return
+        token = s.token
+        prompt = f"Enviar para {escape(name)} na rede {escape(s.profile.name)}?<br><br>"
+        if QMessageBox.question(self, "Compartilhar na conversa",
+                                prompt + escape(clean_text(message).strip()),
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        if (self.sessions.get(s.profile.id) is not s or s.token is not token
+                or not self.can_share(s, name)):
+            return
+        if self.send(s, f"PRIVMSG {name} :{message}"):
+            sender = s.nick if s.is_channel(name) else "Você"
+            self.add_row(s, name, sender, message, save=True, outgoing=True)
+
     def tree_menu(self,pos):
         item=self.tree.itemAt(pos)
         if not item or not item.data(0, ROLE):return
@@ -1396,6 +1741,7 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             menu.addAction("Remover rede…", lambda: self.remove_network(s))
         elif s.is_channel(name):
+            self.channel_actions(menu, s, name)
             if s.ready:
                 menu.addAction("Abrir PVT…", self.open_private)
             if can_edit_topic(s, self.get_conv(s, name)):
@@ -1406,7 +1752,9 @@ class MainWindow(QMainWindow):
             menu.addAction("Abrir PVT", self.whois_private)
         elif not informational(name) and s.ready:
             menu.addAction("WHOIS", lambda: self.send(s, f"WHOIS {name}"))
+            self.ignore_action(menu, s, name)
         if name!=STATUS:
+            self.share_actions(menu, s, name)
             def close_conv():
                 if name.startswith(tuple(s.chantypes)) and s.ready:
                     self.send(s,f"PART {name}"); return
@@ -1425,6 +1773,24 @@ class MainWindow(QMainWindow):
         except ValueError:
             return ""
 
+    def chat_link_clicked(self, url):
+        if url.scheme() == "nick":
+            self.chat_nick_clicked(url)
+        else:
+            self.open_external_link(url)
+
+    def open_external_link(self, value):
+        url = web_url(value)
+        if not url:
+            return
+        destination = url.toString(QUrl.ComponentFormattingOption.FullyEncoded)
+        answer = QMessageBox.question(
+            self, "Link externo",
+            f"Este link leva para fora do NexusIRC.\n\n{destination}\n\nAbrir no navegador?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if answer == QMessageBox.StandardButton.Yes and not QDesktopServices.openUrl(url):
+            QMessageBox.warning(self, "Link externo", "Não foi possível abrir o navegador.")
+
     def chat_nick_clicked(self, url):
         s, name = self.active()
         nick = self.link_nick(url)
@@ -1438,6 +1804,13 @@ class MainWindow(QMainWindow):
             self.show_nick_menu(nick, screen_pos)
         else:
             menu = self.chat.createStandardContextMenu(pos)
+            s, name = self.active()
+            if s and s.is_channel(name):
+                self.channel_actions(menu, s, name)
+            elif s and name:
+                self.ignore_action(menu, s, name)
+            self.share_actions(menu, s, name)
+            menu_icons(menu, self.dark)
             menu.exec(screen_pos)
             menu.deleteLater()
 
@@ -1459,6 +1832,7 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         menu.addAction("Abrir PVT", lambda: self.query(nick))
         menu.addAction("Copiar nick", lambda: QApplication.clipboard().setText(nick))
+        self.ignore_action(menu, s, nick)
         if not s.ready:
             return menu
         menu.addAction("WHOIS", lambda: self.send(s, f"WHOIS {nick}"))
@@ -1560,5 +1934,6 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(DARK)
     window=MainWindow(); window.show()
+    window.setup_first_run()
     window.updates.start()
     sys.exit(app.exec())

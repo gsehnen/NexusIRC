@@ -1,5 +1,6 @@
 """Shared IRC color and style input for messages, topics and aliases."""
-from PySide6.QtCore import Qt
+import re
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QLabel, QLineEdit, QMenu, QPushButton, QVBoxLayout,
@@ -8,13 +9,40 @@ from PySide6.QtWidgets import (
 from .formatting import PALETTE, TOKEN, active_codes, render
 
 
-def label_html(label, text):
+WEB_ADDRESS = re.compile(r"""(?<![\w@/.:])(?:https?://|www\.)[^\s<>"'“”‘’]+""", re.IGNORECASE)
+
+
+def web_url(value):
+    url = value if isinstance(value, QUrl) else QUrl(value, QUrl.ParsingMode.StrictMode)
+    if (url.isValid() and url.scheme() in ("https", "http") and url.host()
+            and "@" not in url.authority() and url.port() != 0):
+        return url
+    return None
+
+
+def web_links(text):
+    """Identify destinations before escaping HTML, including links with inline IRC styles."""
+    visible = TOKEN.sub("", text)
+    for match in WEB_ADDRESS.finditer(visible):
+        label = match.group().rstrip(".,;:!?…")
+        for left, right in (("(", ")"), ("[", "]"), ("{", "}")):
+            extra = label.count(right) - label.count(left)
+            while extra > 0 and label.endswith(right):
+                label = label[:-1].rstrip(".,;:!?…")
+                extra -= 1
+        address = "https://" + label if label.lower().startswith("www.") else label
+        url = web_url(address)
+        if url:
+            yield match.start(), match.start() + len(label), url.toString(QUrl.ComponentFormattingOption.FullyEncoded)
+
+
+def label_html(label, text, *, links=()):
     """Transparent labels inherit the visible background of their container."""
     container = label.parentWidget()
     container.ensurePolished()
     label.ensurePolished()
     return render(text, foreground=label.palette().color(label.foregroundRole()).name(),
-                  background=container.palette().color(container.backgroundRole()).name())
+                  background=container.palette().color(container.backgroundRole()).name(), links=links)
 
 
 def color_menu(parent, insert):

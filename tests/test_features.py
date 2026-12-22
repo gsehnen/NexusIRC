@@ -99,6 +99,7 @@ class FeatureTests(unittest.TestCase):
             with patch("nexusirc.app.CredentialsDialog") as dialog:
                 dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
                 dialog.return_value.password.text.return_value = "pass-temporario"
+                dialog.return_value.remember_pass.isChecked.return_value = False
                 dialog.return_value.sasl.text.return_value = "sasl-temporario"
                 self.w.connect_current()
             start.assert_called_once_with(self.s, "pass-temporario", "sasl-temporario")

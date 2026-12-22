@@ -1,5 +1,6 @@
 """Threaded TCP/TLS transport; callbacks are bridged to Qt by signals."""
 import base64
+import hashlib
 import queue
 import socket
 import ssl
@@ -7,15 +8,25 @@ import threading
 import time
 from .protocol import DEFAULT_QUIT, parse, pack, atom
 
+
+def fingerprint(pem):
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).digest().hex(":").upper()
+
+
+def certificate_for(profile, pem):
+    return {"host": profile.host.lower(), "port": profile.port, "pem": pem}
+
+
 class IRCConnection:
     def __init__(self, profile, password, sasl_password, on_message, on_status, *,
-                 nick_password="", oper_password=""):
+                 nick_password="", oper_password="", on_certificate=None):
         self.profile = profile
         self.password = password
         self.sasl_password = sasl_password
         self.nick_password = nick_password
         self.oper_password = oper_password
         self.on_message, self.on_status = on_message, on_status
+        self.on_certificate = on_certificate
         self.stop_event = threading.Event()
         self._quit = None
         self.pending = queue.Queue(maxsize=256)
@@ -66,6 +77,10 @@ class IRCConnection:
         while not self.stop_event.is_set():
             try:
                 self._session()
+            except ssl.SSLCertVerificationError as exc:
+                if not self.stop_event.is_set():
+                    self.on_status(f"Conexão bloqueada pelo TLS. {exc}", False)
+                break
             except (OSError, ValueError) as exc:
                 if not self.stop_event.is_set():
                     self.on_status(f"Erro de conexão: {exc}", False)
@@ -95,6 +110,62 @@ class IRCConnection:
             delay = min(delay*2, 60)
         self.on_status("Desconectado", False)
 
+    def _pinned_socket(self, raw):
+        p = self.profile
+        pin = p.trusted_certificate
+        pem = pin.get("pem") if isinstance(pin, dict) else None
+        if not isinstance(pem, str) or not pem or pin != certificate_for(p, pem):
+            raise ssl.SSLCertVerificationError("O certificado salvo não corresponde a este servidor e porta.")
+        try:
+            expected = ssl.PEM_cert_to_DER_cert(pem)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
+            # ZNC often issues a certificate for a local name instead of the public IP.
+            # The exact approved leaf identifies this endpoint. Keep CERT_REQUIRED
+            # and check the chain and dates against only that certificate.
+            context.check_hostname = False
+            context.load_verify_locations(cadata=pem)
+            self.sock = context.wrap_socket(raw, server_hostname=p.host)
+        except (ValueError, ssl.SSLError) as exc:
+            raise ssl.SSLCertVerificationError(
+                "O certificado salvo mudou, expirou ou é inválido. Confira com o administrador "
+                "antes de removê-lo em Editar perfil."
+            ) from exc
+        if self.sock.getpeercert(binary_form=True) != expected:
+            raise ssl.SSLCertVerificationError("O certificado recebido é diferente do autorizado.")
+
+    def _secure_socket(self, raw):
+        p = self.profile
+        if p.trusted_certificate:
+            self._pinned_socket(raw)
+            return
+        context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        try:
+            self.sock = context.wrap_socket(raw, server_hostname=p.host)
+            return
+        except ssl.SSLCertVerificationError as exc:
+            if getattr(exc, "verify_code", None) != 18 or not self.on_certificate or self.stop_event.is_set():
+                raise
+        # Fetch only the public leaf, without a single byte of IRC registration.
+        # The connection used for this inspection is never reused.
+        pem = ssl.get_server_certificate((p.host, p.port), timeout=12)
+        if self.stop_event.is_set():
+            return
+        decision = queue.Queue(maxsize=1)
+        self.on_certificate(pem, decision)
+        while not self.stop_event.is_set():
+            try:
+                approved = decision.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if not approved:
+                raise ssl.SSLCertVerificationError("Certificado autoassinado não autorizado.")
+            p.trusted_certificate = certificate_for(p, pem)
+            self.sock = socket.create_connection((p.host, p.port), timeout=12)
+            self._pinned_socket(self.sock)
+            return
+
     def _session(self):
         p = self.profile
         if (self.password or self.sasl_password or self.nick_password or self.oper_password) and not p.tls:
@@ -105,9 +176,9 @@ class IRCConnection:
         if self.stop_event.is_set():
             return
         if p.tls:
-            context = ssl.create_default_context()
-            context.minimum_version = ssl.TLSVersion.TLSv1_2
-            self.sock = context.wrap_socket(raw, server_hostname=p.host)
+            self._secure_socket(raw)
+        if self.stop_event.is_set():
+            return
         self.sock.settimeout(0.25)
         self.connected = True
         def write(line):

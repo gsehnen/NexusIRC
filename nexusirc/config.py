@@ -5,7 +5,7 @@ import json
 import os
 import sqlite3
 import uuid
-from .protocol import DEFAULT_QUIT, SERVICES, clean_text
+from .protocol import DEFAULT_QUIT, PREVIOUS_QUIT, SERVICES, clean_text
 
 ROOT = Path(os.environ.get("XDG_CONFIG_HOME", Path.home()/".config"))/"nexusirc"
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home()/".local/share"))/"nexusirc"
@@ -31,11 +31,45 @@ class Profile:
     aliases: dict[str, str] = field(default_factory=dict)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     quit_message: str = DEFAULT_QUIT
+    trusted_certificate: dict = field(default_factory=dict)
+    auto_connect: bool = False
+    favorites: list[str] = field(default_factory=list)
+    ignored: list[str] = field(default_factory=list)
+    saved_pass: bool = False
+
+
+def export_profiles(profiles, destination):
+    """Allowlist only connection settings. Exported profiles always start offline."""
+    keys = ("name", "host", "port", "tls", "nick", "user", "realname", "reconnect", "favorites")
+    rows = []
+    for profile in profiles:
+        row = {key: getattr(profile, key) for key in keys}
+        channels = profile.channels.replace(",", " ").split()
+        row["channels"] = ", ".join(ch for ch in channels if ch.startswith(("#", "&", "+", "!")))
+        rows.append(row)
+    # Create a new, private file. Never overwrite profiles.json or an existing backup.
+    with open(destination, "x", encoding="utf-8",
+            opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
+        json.dump(rows, stream, ensure_ascii=False, indent=2)
+
+def first_profile():
+    """Seed only a clean installation. An intentionally empty profile list is final."""
+    if (any((ROOT / name).exists() for name in ("profiles.json", "profiles.tmp", "updates.ini", "alerts.ini"))
+            or (DATA / "history.sqlite3").exists()):
+        return None
+    profile = Profile(name="Virtualife", host="overlord.virtualife.com.br", port=6697,
+                      tls=True, nick="Nexus" + uuid.uuid4().hex[:4], channels="#nexusirc")
+    save_profiles([profile])
+    return profile
 
 def load_profiles():
     try:
         rows = json.loads((ROOT/"profiles.json").read_text())
-        return [Profile(**row) for row in rows]
+        profiles = [Profile(**row) for row in rows]
+        for profile in profiles:
+            if profile.quit_message == PREVIOUS_QUIT:
+                profile.quit_message = DEFAULT_QUIT
+        return profiles
     except FileNotFoundError:
         return []
     except (OSError, ValueError, TypeError):
