@@ -10,6 +10,8 @@ ICON = str(Path(__file__).with_name("nexusirc.svg"))
 # Leave four pixels between the toolbar symbol and its button label.
 TOOLBAR_ICON_SIZE = QSize(20, 16)
 PATHS = {
+    "star": "M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z",
+    "mute": "M4 4l16 16M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z",
     "update": "M4 10a8 8 0 0 1 14-4l2 2m0-5v5h-5M20 14a8 8 0 0 1-14 4l-2-2m0 5v-5h5",
     "trash": "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
     "network": "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 4-6 16 0 20 6-4 6-16 0-20",
@@ -53,6 +55,9 @@ def symbol(name, dark, *, toolbar=False, color=None):
 
 def menu_icons(menu, dark):
     labels = {
+        "Ignorar": "mute", "Ignorados": "mute", "Deixar de ignorar": "user", "Não perturbe": "mute",
+        "Menções": "bell", "Exportar": "copy", "Banimentos": "shield",
+        "Favoritos": "star", "Adicionar aos favoritos": "star", "Remover dos favoritos": "star",
         "Editar perfil": "edit", "Aliases": "code", "Nomes dos serviços": "settings",
         "IRCop": "shield", "Tema": "away", "Conectar": "power", "Desconectar": "exit",
         "Alterar tópico": "edit", "Sair": "exit", "Fechar": "exit",

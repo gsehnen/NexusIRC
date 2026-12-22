@@ -4,7 +4,12 @@ import re
 import time
 from .formatting import TOKEN
 
-DEFAULT_QUIT = "Valeu pelo papo! Até a próxima. • NexusIRC"
+PREVIOUS_QUIT = "Valeu pelo papo! Até a próxima. • NexusIRC"
+DEFAULT_QUIT = (
+    "\x035 \x0f\x02Nexus\x02IRC | \x02Open Source\x02 IRC Client for \x02Linux\x02"
+    " | Built with Python | https://\x02nexusirc\x02.gsehnen.com.br"
+    " | https://\x02github.com\x02/gsehnen/NexusIRC\x0f"
+)
 
 @dataclass(frozen=True)
 class Message:

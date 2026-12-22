@@ -35,6 +35,13 @@ def can_edit_topic(session, conv):
     return "t" not in conv.restrictions or bool(modes.intersection("qaoh"))
 
 
+def can_manage_bans(session, conv):
+    if not session.ready or not conv or not conv.joined:
+        return False
+    own = conv.nicks.get(session.key(session.nick))
+    return bool(own and session.ranks.member_modes(own).intersection("qaoh"))
+
+
 def member_actions(session, conv, nick, *, services=False):
     """Return available command keys and labels. Services check their own ACLs."""
     own = conv.nicks.get(session.key(session.nick))

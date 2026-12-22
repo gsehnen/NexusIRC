@@ -17,6 +17,9 @@ class KeyringError(Exception):
 def secret_id(profile, kind, user=None):
     if kind == "nick":
         account = [profile.nick, profile.services.get("ns", "NickServ")]
+    elif kind == "pass":
+        # The ZNC account and network are part of the secret itself.
+        account = []
     else:
         account = [user if user is not None else profile.oper_user]
     return json.dumps([profile.id, profile.host.lower(), profile.port, kind, *account])
@@ -50,8 +53,8 @@ def forget_profile(profile_id):
                     key = json.loads(item.get_attributes().get("username", ""))
                 except ValueError:
                     continue
-                if (isinstance(key, list) and len(key) in (5, 6)
-                        and key[0] == profile_id and key[3] in ("nick", "oper")):
+                if (isinstance(key, list) and len(key) >= 4 and key[0] == profile_id
+                        and (key[3], len(key)) in (("pass", 4), ("oper", 5), ("nick", 6))):
                     item.delete()
     except Exception as exc:
         raise KeyringError("Não foi possível concluir a limpeza das senhas no chaveiro do sistema.") from exc

@@ -94,7 +94,8 @@ class GitIgnoreTests(unittest.TestCase):
                        "tests/__pycache__/test_ui.pyc", "nexusirc.egg-info/PKG-INFO",
                        "profiles.json", "profiles.tmp", "history.sqlite3", "history.sqlite3-wal",
                        "logs/conversa.txt", "client.pem", "irc.key", ".env", "nexusirc.desktop",
-                       "updates.ini", "updates.ini.lock", "NexusIRC-0.1.0.tar.gz",
+                       "updates.ini", "updates.ini.lock", "NexusIRC-0.1.0.tar.gz", "alerts.ini",
+                       "alerts.ini.lock", "NexusIRC-perfis-1.json",
                        "results/python.sarif", "dist/app.whl", "chave.token"]
             sources = ["nexusirc/app.py", "nexusirc/nexusirc.svg", "docs/preview.png",
                        "install.sh", "run.sh", "tests/test_install.py", ".env.example",
