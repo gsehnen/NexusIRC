@@ -54,7 +54,7 @@ class Whois:
         elif code == "671":
             self.add("Conexão", "Segura (TLS)")
         elif code in {"276", "299", "307", "308", "309", "310", "313", "320",
-                      "335", "338", "350", "378", "379"}:
+                      "335", "338", "344", "569", "350", "378", "379"}:
             self.add("Info", " ".join(params[2:]))
         else:
             return False

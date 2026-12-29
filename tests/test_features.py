@@ -233,14 +233,14 @@ class FeatureTests(unittest.TestCase):
                      ":srv 501 MeuNick :unknown flag", ":srv 502 MeuNick :not yours",
                      ":srv MODE #Teste +o Ana", ":srv MODE Outra +i")
         self.assertTrue(self.s.oper)
-        self.assertIn("MODE #Teste +o Ana", self.w.chat.toPlainText())
+        self.assertIn("srv aplicou o modo +o (op) em Ana", self.w.chat.toPlainText())
         self.assertFalse(self.w.get_conv(self.s, OPER_STATUS).rows)
         self.receive(":srv MODE MeuNick -o")
         self.assertFalse(self.s.oper)
         self.w.open_conv(self.s, ALERTS)
         text = self.w.chat.toPlainText()
-        for item in ("MODE MeuNick +iwxz", "221", "008", "481", "491", "464", "501", "502",
-                     "MODE Outra +i", "MODE MeuNick -o"):
+        for item in ("MeuNick alterou os modos de MeuNick · +iwxz", "221", "008", "481", "491", "464", "501", "502",
+                     "srv alterou os modos de Outra · +i", "srv alterou os modos de MeuNick · -o"):
             self.assertIn(item, text)
         self.assertNotIn("#Teste", text)
         self.assertNotIn(self.s.key(OPER_STATUS), self.s.convs)

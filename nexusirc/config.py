@@ -34,6 +34,7 @@ class Profile:
     trusted_certificate: dict = field(default_factory=dict)
     auto_connect: bool = False
     favorites: list[str] = field(default_factory=list)
+    event_filters: dict = field(default_factory=dict)
     ignored: list[str] = field(default_factory=list)
     saved_pass: bool = False
 

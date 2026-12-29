@@ -57,3 +57,22 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(classify("GLINE x 60 :reason",[]),(False,True))
 
 if __name__=="__main__":unittest.main()
+
+class EventPresentationTests(unittest.TestCase):
+    def test_modes_keep_argument_order(self):
+        from nexusirc.protocol import ChannelModes
+        modes = ChannelModes()
+        self.assertEqual(list(modes.describe("NexusIRC", "#lab", "+qk-o", ["drak", "privada", "Ana"])), [
+            "NexusIRC aplicou o modo +q (owner) em drak",
+            "NexusIRC aplicou o modo +k no canal #lab",
+            "NexusIRC removeu o modo -o (op) em Ana",
+        ])
+
+    def test_replies_keep_network_detail(self):
+        from nexusirc.replies import reply_text
+        self.assertEqual(reply_text("341", ["eu", "Ana", "#lab"]), "Convite enviado a Ana para entrar em #lab")
+        self.assertIn("Ajuda (704)", reply_text("704", ["eu", "HELP", "Descrição"]))
+        self.assertIn("Ana (u@h)", reply_text("352", ["eu", "#lab", "u", "h", "srv", "Ana", "H", "0 Nome"]))
+        self.assertNotIn("1700000000", reply_text("329", ["eu", "#lab", "1700000000"]))
+        self.assertIn("#lab", reply_text("329", ["eu", "#lab", "9" * 120]))
+        self.assertIn("987", reply_text("987", ["eu", "Texto original"]))

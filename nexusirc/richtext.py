@@ -36,6 +36,19 @@ def web_links(text):
             yield match.start(), match.start() + len(label), url.toString(QUrl.ComponentFormattingOption.FullyEncoded)
 
 
+def conversation_links(text, prefixes):
+    from urllib.parse import quote
+    links = list(web_links(text))
+    visible = TOKEN.sub("", text)
+    if prefixes:
+        pattern = r"(?<![^\s(])([" + re.escape(prefixes) + r"][^\s,;:<>]+)"
+        for match in re.finditer(pattern, visible):
+            channel = match.group().rstrip(".!?)]}")
+            if len(channel) > 1 and not any(a < match.end() and match.start() < b for a, b, _ in links):
+                links.append((match.start(), match.start() + len(channel), "channel:" + quote(channel, safe="")))
+    return sorted(links)
+
+
 def label_html(label, text, *, links=()):
     """Transparent labels inherit the visible background of their container."""
     container = label.parentWidget()

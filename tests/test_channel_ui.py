@@ -53,6 +53,82 @@ class ChannelTests(unittest.TestCase):
         cursor.setPosition(cursor.selectionStart() + 1)
         return cursor
 
+    def test_invite_mode_and_names_summary(self):
+        self.receive(":irc 353 eu = #lab :eu @Ana drak", ":irc 366 eu #lab :fim",
+                     ":NexusIRC!s@h MODE #lab +q-v drak Ana", ":Ana!a@h INVITE eu :#outro")
+        text = self.window.chat.toPlainText()
+        self.assertIn("3 no total", text)
+        self.assertIn("NexusIRC aplicou o modo +q (owner) em drak", text)
+        self.assertIn("NexusIRC removeu o modo -v (voice) em Ana", text)
+        self.assertIn("Ana convidou eu para #outro", self.session.convs[self.session.key(ALERTS)].rows[-1][2])
+
+    def test_network_help_and_presence_go_to_their_views(self):
+        from nexusirc.app import HELP, informational
+        self.receive(":irc 704 eu NICK :Sintaxe de NICK", ":irc 705 eu NICK :Escolha o apelido",
+                     ":irc 706 eu NICK :Fim", ":irc 730 eu :Ana,Bia", ":irc 341 eu Ana #lab")
+        self.assertTrue(informational(HELP))
+        self.assertEqual(len(self.session.convs[self.session.key(HELP)].rows), 3)
+        alerts = self.session.convs[self.session.key(ALERTS)].rows
+        self.assertIn("Ana, Bia · online", alerts[-2][2])
+        self.assertIn("Convite enviado a Ana", alerts[-1][2])
+        self.assertEqual(self.window.active()[1], "#lab")
+
+    def test_playback_marker_and_live_attention(self):
+        w, s = self.window, self.session
+        self.receive(":irc BATCH +xyz znc.in/playback #lab",
+                     "@batch=xyz :Ana!u@h PRIVMSG #lab :eu, mensagem antiga",
+                     ":irc BATCH -xyz")
+        conv = s.convs["#lab"]
+        self.assertTrue(conv.rows[-2][3])
+        self.assertEqual(conv.rows[-1][2], "Você parou aqui · fim do histórico")
+        self.assertEqual(conv.attention, 0)
+        w.open_conv(s, STATUS)
+        self.receive(":Ana!u@h PRIVMSG #lab :eu, mensagem atual")
+        self.assertEqual(conv.attention, 1)
+
+    def test_filter_raw_and_channel_links(self):
+        w, s = self.window, self.session
+        raw = "@time=2026-01-01T12:00:00Z :Ana!u@h JOIN #lab"
+        with patch.object(w, "persist"):
+            w.set_event_filter(s, "#lab", "JOIN", True)
+            self.receive(raw)
+            self.assertNotIn("Ana entrou", w.chat.toPlainText())
+            self.assertIn("ana", s.convs["#lab"].nicks)
+            w.set_event_filter(s, "#lab", "JOIN", False)
+        row = s.convs["#lab"].rows[-1]
+        kind, line, source = s.convs["#lab"].sources[id(row)]
+        self.assertEqual((kind, line), ("JOIN", raw))
+        with patch.object(QMessageBox, "exec", autospec=True) as show:
+            w.show_original(QUrl(f"raw:{source}"))
+            show.assert_called_once()
+        self.receive(":Ana!u@h PRIVMSG #lab :Venha para #ajuda.")
+        url = QUrl(self.cursor_at("#ajuda").charFormat().anchorHref())
+        self.assertEqual(url.scheme(), "channel")
+        w.chat_link_clicked(url)
+        s.client.send.assert_called_with("JOIN #ajuda")
+        s.client.send.reset_mock()
+        w.chat_link_clicked(QUrl("channel:%23lab"))
+        s.client.send.assert_not_called()
+
+    def test_quick_search_nick_and_oper_commands(self):
+        from PySide6.QtWidgets import QDialog, QLineEdit, QListWidget
+        w, s = self.window, self.session
+        self.receive(":Ana!u@h JOIN #lab")
+        def choose(dialog):
+            dialog.findChild(QLineEdit).setText("anA")
+            self.assertEqual(dialog.findChild(QListWidget).currentItem().text(), "Lab · Ana")
+            return QDialog.DialogCode.Accepted
+        with patch.object(QDialog, "exec", choose):
+            w.quick_search()
+        self.assertEqual(w.active()[1], "Ana")
+        s.oper = True
+        menu = w.build_nick_menu(s, "#lab", "Ana")
+        oper = next(a.menu() for a in menu.actions() if a.text() == "IRCop")
+        self.assertTrue({"KILL…", "GLINE…", "KLINE…", "SHUN…"} <= {a.text() for a in oper.actions()})
+        dialog = CommandDialog(w, s, "#lab", "GLINE", "Ana")
+        self.assertEqual(dialog.input.text(), "GLINE Ana <tempo> :<motivo>")
+        dialog.close()
+
     def test_icon_and_settings(self):
         w = self.window
         self.assertFalse(w.windowIcon().pixmap(64, 64).isNull())
@@ -109,8 +185,8 @@ class ChannelTests(unittest.TestCase):
         conv = s.convs["#lab"]
         self.assertNotIn("ana", conv.nicks)
         rows = list(conv.rows)[-3:]
-        self.assertEqual([r[2] for r in rows], ["ChanServ MODE #lab +b *!*@exemplo",
-                         "ChanServ removeu Ana de #lab (KICK) · " + reason, "Lia MODE #lab -b *!*@exemplo"])
+        self.assertEqual([r[2] for r in rows], ["ChanServ aplicou o ban +b em *!*@exemplo",
+                         "ChanServ removeu Ana de #lab (KICK) · " + reason, "Lia removeu o ban -b em *!*@exemplo"])
         self.assertEqual({r[0] for r in rows}, {datetime.fromisoformat(timestamp).astimezone().strftime("%H:%M")})
         self.assertGreater(self.cursor_at("spam").charFormat().fontWeight(), 500)
         self.assertIn("<b>aviso</b>", self.window.chat.toPlainText())

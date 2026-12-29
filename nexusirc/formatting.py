@@ -103,7 +103,8 @@ def render(text, *, foreground="#dce4f0", background="#101520", links=()):
         if styles:
             safe = f'<span style="{";".join(styles)}">{safe}</span>'
         if href:
-            safe = f'<a href="{escape(href)}" title="Link externo" style="text-decoration:underline">{safe}</a>'
+            title = "Abrir canal" if href.startswith("channel:") else "Link externo"
+            safe = f'<a href="{escape(href)}" title="{title}" style="text-decoration:underline">{safe}</a>'
         out.append(safe)
 
     def segment(value):
