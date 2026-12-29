@@ -130,7 +130,7 @@ Use **Away** ou `/away fui almoçar`. O motivo é público em todos os canais em
 - Clique em **#canal** no chat para entrar naquela rede ou selecionar um canal já aberto.
 - No menu do canal, **Ocultar eventos** permite escolher quais entradas, saídas, trocas de nick, modos e kicks aparecem. Desmarque um item para rever os eventos ainda em memória.
 - Pelo horário ou pelo menu de contexto da mensagem recebida, abra **Ver linha IRC original**. A linha inclui as tags e o prefixo enviados pelo servidor e fica disponível durante a sessão, enquanto a mensagem estiver no buffer.
-- Quando o servidor marca um lote de histórico com IRCv3 BATCH (ZNC playback ou chathistory), as mensagens recuperadas preservam o destaque das menções e ficam antes de **Você parou aqui**. As notificações voltam para mensagens ao vivo.
+- Quando a ZNC identifica o histórico com BATCH, avisos de início e fim, ou horários anteriores à conexão, as mensagens recuperadas preservam o destaque das menções e ficam antes de **Você parou aqui**. As notificações voltam para mensagens ao vivo.
 - Com status de IRCop, o menu do nick oferece **KILL**, **KLINE**, **GLINE**, **SHUN**, **ZLINE** e **GZLINE**. Revise o alvo, a duração e o motivo no editor. A rede verifica os privilégios do operador.
 
 ## Modos e respostas da rede

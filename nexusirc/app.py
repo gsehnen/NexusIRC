@@ -39,6 +39,7 @@ from .whois import Whois
 from .updates import UpdatesDialog
 
 SOURCE_IDS = count(1)
+PLAYBACK_END = "Você parou aqui · fim do histórico"
 ROLE = Qt.ItemDataRole.UserRole
 STATUS = "• Servidor"
 ALERTS = "• Avisos"
@@ -137,6 +138,9 @@ class Session:
     whois: list[Whois] = field(default_factory=list)
     logs: deque = field(default_factory=lambda: deque(maxlen=2000))
     playback: dict = field(default_factory=dict)
+    legacy_playback: set = field(default_factory=set)
+    timed_playback: dict = field(default_factory=dict)
+    registered_at: float = 0
     incoming: object = None
     departed: set[str] = field(default_factory=set)
 
@@ -909,6 +913,21 @@ class MainWindow(QMainWindow):
             font.setBold(conv.mentioned)
             conv.item.setFont(0, font)
 
+    def finish_playback(self, s, name):
+        if s.key(name) not in s.convs:
+            return
+        previous, s.incoming = s.incoming, None
+        try:
+            self.add_row(s, name, "•", PLAYBACK_END, outgoing=True)
+        finally:
+            s.incoming = previous
+
+    def finish_timed_playback(self, s, name, token):
+        key = s.key(name)
+        if s.timed_playback.get(key) is token:
+            del s.timed_playback[key]
+            self.finish_playback(s, name)
+
     def add_row(self, s, name, sender, body, stamp=None, save=False, highlight=False, private=False, outgoing=False):
         conv = self.get_conv(s, name)
         stamp = stamp or datetime.now().strftime("%d/%m/%Y %H:%M")
@@ -916,20 +935,42 @@ class MainWindow(QMainWindow):
         if s.is_channel(name) and sender != "•":
             prefix, _ = s.ranks.split(conv.nicks.get(s.key(sender), sender))
             sender = prefix + sender
+        incoming = s.incoming
+        batch = incoming.tags.get("batch") if incoming else None
+        key = s.key(name)
+        replay = batch in s.playback or key in s.legacy_playback
+        if batch in s.playback:
+            s.playback[batch].add(conv.name)
+        elif incoming and save and incoming.command in ("PRIVMSG", "NOTICE") and not replay:
+            # Some bouncers send server-time on buffered lines without BATCH.
+            when = incoming.tags.get("time", "")
+            try:
+                event_time = datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp()
+            except (ValueError, OverflowError, OSError):
+                event_time = None
+            if event_time is not None and event_time < s.registered_at - 2:
+                replay = True
+                if key not in s.timed_playback:
+                    timer = QTimer(self)
+                    timer.setSingleShot(True)
+                    timer.timeout.connect(lambda: self.finish_timed_playback(s, name, timer))
+                    timer.timeout.connect(timer.deleteLater)
+                    s.timed_playback[key] = timer
+                s.timed_playback[key].start(1200)
+            elif key in s.timed_playback:
+                timer = s.timed_playback[key]
+                timer.stop()
+                self.finish_timed_playback(s, name, timer)
+                timer.deleteLater()
         row = (stamp[-5:], sender, body, highlight)
         if len(conv.rows) == conv.rows.maxlen:
             conv.sources.pop(id(conv.rows[0]), None)
         conv.rows.append(row)
-        incoming = s.incoming
         source = None
         if incoming and incoming.raw and not isinstance(body, Whois):
             source = next(SOURCE_IDS)
             # Only received lines, kept in memory for the lifetime of the visible row.
             conv.sources[id(row)] = (incoming.command, incoming.raw, source)
-        replay = incoming is not None and incoming.tags.get("batch") in s.playback
-        if replay:
-            s.playback[incoming.tags["batch"]].add(conv.name)
-
         if highlight and not outgoing and self.history_allowed(s, name):
             self.mentions.append((s.profile.id, conv.name, stamp, sender, body))
         if save and self.history_allowed(s, name):
@@ -999,6 +1040,8 @@ class MainWindow(QMainWindow):
         time = f'<span style="color:{muted_color};font-size:11px">{escape(stamp)}</span>'
         if source is not None:
             time = f'<a href="raw:{source}">{time}</a>'
+        if sender == "•" and body == PLAYBACK_END:
+            return f'<p align="center" style="color:{accent};margin:8px"><b>── {PLAYBACK_END} ──</b></p>'
         if isinstance(body, Whois):
             fields = "".join(
                 f'<br><span style="color:{muted_color}">{escape(label)}</span>&nbsp;&nbsp;{self.format_text(value)}'
@@ -1144,6 +1187,12 @@ class MainWindow(QMainWindow):
         if ready:
             self.get_conv(s, ALERTS)
         else:
+            s.registered_at = 0
+            s.legacy_playback.clear()
+            for timer in s.timed_playback.values():
+                timer.stop()
+                timer.deleteLater()
+            s.timed_playback.clear()
             s.playback.clear()
             s.away = ""
             if self.bans and self.bans.session is s:
@@ -1164,14 +1213,32 @@ class MainWindow(QMainWindow):
     def on_message(self,pid,token,m):
         s=self.sessions.get(pid)
         if not s or s.token is not token:return
+        if m.command == "001":
+            try:
+                s.registered_at = datetime.fromisoformat(m.tags.get("time", "").replace("Z", "+00:00")).timestamp()
+            except (ValueError, OverflowError, OSError):
+                s.registered_at = time.time()
+        if m.command == "PRIVMSG" and m.prefix == "***!znc@znc.in" and len(m.params) == 2:
+            channel, body = m.params
+            key = s.key(channel)
+            if body in ("Buffer Playback...", "Reprodução de buffer..."):
+                s.legacy_playback.add(key)
+                return
+            if body in ("Playback Complete.", "Reprodução completa."):
+                if key in s.legacy_playback:
+                    s.legacy_playback.remove(key)
+                    self.finish_playback(s, channel)
+                return
         if m.command == "BATCH" and m.params:
             token = m.params[0]
             if token.startswith("+") and m.params[1:2] in (("znc.in/playback",), ("chathistory",)):
                 s.playback[token[1:]] = set()
+                if len(m.params) > 2:
+                    s.legacy_playback.discard(s.key(m.params[2]))
             elif token.startswith("-"):
                 for name in sorted(s.playback.pop(token[1:], ())):
                     if s.key(name) in s.convs:
-                        self.add_row(s, name, "•", "Você parou aqui · fim do histórico", outgoing=True)
+                        self.finish_playback(s, name)
             return
         previous = s.incoming
         s.incoming = m

@@ -67,7 +67,7 @@ def menu_icons(menu, dark):
     }
     for action in menu.actions():
         name = next((name for label, name in labels.items() if action.text().startswith(label)), None)
-        if name:
+        if name and not action.isCheckable():
             action.setIcon(symbol(name, dark))
         if action.menu():
             menu_icons(action.menu(), dark)

@@ -73,6 +73,48 @@ class ChannelTests(unittest.TestCase):
         self.assertIn("Convite enviado a Ana", alerts[-1][2])
         self.assertEqual(self.window.active()[1], "#lab")
 
+    def test_legacy_playback_and_combined_signals(self):
+        s = self.session
+        for batch in (False, True):
+            self.receive(":***!znc@znc.in PRIVMSG #lab :Buffer Playback...")
+            if batch:
+                self.receive(":znc.in BATCH +id znc.in/playback #lab")
+            tag = "@batch=id " if batch else ""
+            self.receive(f"{tag}:Ana!u@h PRIVMSG #lab :eu, antiga",
+                         ":***!znc@znc.in PRIVMSG #lab :Playback Complete.")
+            if batch:
+                self.receive(":znc.in BATCH -id")
+            self.assertEqual(s.convs["#lab"].attention, 0)
+        self.receive(":***!znc@znc.in PRIVMSG #lab :Reprodução de buffer...",
+                     ":Ana!u@h PRIVMSG #lab :outra antiga",
+                     ":***!znc@znc.in PRIVMSG #lab :Reprodução completa.")
+        self.assertEqual(self.window.chat.toPlainText().count("Você parou aqui"), 3)
+
+    def test_time_only_history_marker_before_live_or_after_quiet(self):
+        self.receive("@time=2026-12-29T15:00:00Z :znc 001 eu :Welcome",
+                     "@time=2026-12-28T10:00:00Z :Ana!a@h PRIVMSG #lab :eu, antiga",
+                     "@time=2026-12-29T15:00:03Z :Ana!a@h PRIVMSG #lab :ao vivo")
+        rows = self.session.convs["#lab"].rows
+        self.assertIn("Você parou aqui", rows[-2][2])
+        self.assertEqual(rows[-1][2], "ao vivo")
+        self.receive("@time=2026-12-28T12:00:00Z :Bia!a@h PRIVMSG eu :eu, privada antiga")
+        QTest.qWait(1500)
+        private = self.session.convs["bia"]
+        self.assertIn("Você parou aqui", private.rows[-1][2])
+        self.assertEqual(private.attention, 0)
+
+    def test_filter_kicks_only_has_check_indicator(self):
+        from nexusirc.icons import menu_icons
+        menu = QMenu()
+        self.window.channel_actions(menu, self.session, "#lab")
+        real_kick = menu.addAction("Kick…")
+        menu_icons(menu, True)
+        filters = next(a.menu() for a in menu.actions() if a.text() == "Ocultar eventos")
+        kick = next(a for a in filters.actions() if a.text() == "Kicks")
+        self.assertTrue(kick.isCheckable())
+        self.assertTrue(kick.icon().isNull())
+        self.assertFalse(real_kick.icon().isNull())
+
     def test_playback_marker_and_live_attention(self):
         w, s = self.window, self.session
         self.receive(":irc BATCH +xyz znc.in/playback #lab",
