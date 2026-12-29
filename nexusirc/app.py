@@ -103,6 +103,7 @@ class Conversation:
     sources: dict = field(default_factory=dict)
     unread: int = 0
     names_pending: bool = False
+    show_join_summary: bool = False
     mentioned: bool = False
     attention: int = 0
     joined: bool = False
@@ -113,6 +114,7 @@ class Conversation:
         self.joined = False
         self.nicks.clear()
         self.names_pending = False
+        self.show_join_summary = False
         self.topic_known = False
         self.topic = ""
         self.topic_info = ""
@@ -1330,6 +1332,8 @@ class MainWindow(QMainWindow):
             ch=a[0]; conv=self.get_conv(s,ch)
             conv.nicks[s.key(nick)]=nick; self.add_row(s,ch,"•",f"{nick} entrou", message_time(m))
             if s.key(nick) == s.key(s.nick):
+                if not conv.joined:
+                    conv.show_join_summary = True
                 conv.joined = True
                 if self.current[0] == pid:
                     self.open_conv(s, ch)
@@ -1383,7 +1387,8 @@ class MainWindow(QMainWindow):
                     conv.nicks[s.key(member)] = entry
         elif typ=="366" and len(a)>=2:
             conv = self.get_conv(s, a[1])
-            if conv.names_pending:
+            if conv.names_pending and conv.show_join_summary:
+                conv.show_join_summary = False
                 counts = {}
                 for entry in conv.nicks.values():
                     prefix, _ = s.ranks.split(entry)
