@@ -18,12 +18,15 @@ class Message:
     prefix: str = ""
     tags: dict[str, str] = field(default_factory=dict)
 
+    raw: str = field(default="", compare=False, repr=False)
+
     @property
     def nick(self):
         return self.prefix.split("!", 1)[0].split("@", 1)[0]
 
 def parse(line: str) -> Message:
     line = line.rstrip("\r\n")
+    original = line
     tags, prefix = {}, ""
     if line.startswith("@"):
         raw, _, line = line.partition(" ")
@@ -40,7 +43,7 @@ def parse(line: str) -> Message:
         raise ValueError("Mensagem IRC sem comando")
     if sep:
         parts.append(trailing)
-    return Message(parts[0].upper(), tuple(parts[1:]), prefix, tags)
+    return Message(parts[0].upper(), tuple(parts[1:]), prefix, tags, original)
 
 def pack(line: str) -> bytes:
     if not line.strip() or any(c in line for c in "\r\n\0"):
@@ -148,21 +151,35 @@ class ChannelModes:
         symbols = entry[:len(entry) - len(entry.lstrip(self.prefixes))]
         return {self.mode(p) for p in symbols}
 
-    def changes(self, flags, args):
-        """Yield only membership changes, consuming other MODE arguments in order."""
+    def operations(self, flags, args):
         adding = True
         params = iter(args)
-        always = self.groups[0] + self.groups[1]
         for mode in flags:
             if mode in "+-":
                 adding = mode == "+"
-            elif mode in self.modes:
-                nick = next(params, None)
-                if not nick:
-                    break
-                yield nick, self.prefixes[self.modes.index(mode)], adding
-            elif mode in always or (adding and mode in self.groups[2]):
-                next(params, None)
+                continue
+            takes_arg = mode in self.modes + self.groups[0] + self.groups[1] or (adding and mode in self.groups[2])
+            value = next(params, None) if takes_arg else None
+            yield mode, adding, value
+
+    def changes(self, flags, args):
+        for mode, adding, value in self.operations(flags, args):
+            if mode in self.modes and value:
+                yield value, self.prefixes[self.modes.index(mode)], adding
+
+    def describe(self, actor, channel, flags, args):
+        roles = {"q": "owner", "a": "admin", "o": "op", "h": "halfop", "v": "voice"}
+        for mode, adding, value in self.operations(flags, args):
+            verb = "aplicou" if adding else "removeu"
+            flag = ("+" if adding else "-") + mode
+            if mode in self.modes and value:
+                role = f" ({roles[mode]})" if mode in roles else ""
+                yield f"{actor} {verb} o modo {flag}{role} em {value}"
+            elif mode == "b" and value:
+                yield f"{actor} {verb} o ban {flag} em {value}"
+            else:
+                detail = f" · {value}" if value and mode != "k" else ""
+                yield f"{actor} {verb} o modo {flag} no canal {channel}{detail}"
 
     def update(self, entry, prefix, adding):
         _, nick = self.split(entry)

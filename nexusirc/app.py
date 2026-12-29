@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from collections import deque
 from datetime import datetime
 from html import escape
+from itertools import count
 from urllib.parse import quote
 from PySide6.QtCore import Qt, QObject, Signal, QTimer, QStringListModel, QUrl, QEvent
 from PySide6.QtGui import QColor, QKeySequence, QShortcut, QTextCursor, QIcon, QDesktopServices
@@ -29,22 +30,25 @@ from .aliases import AliasDialog, expand_alias
 from .logs import LogsDialog
 from .theme import DARK, LIGHT, nick_style
 from .formatting import TOKEN, render as render_formatting
-from .richtext import IrcLineEdit, TopicDialog, label_html, web_links, web_url
+from .richtext import IrcLineEdit, TopicDialog, label_html, web_links, web_url, conversation_links
 from .icons import ICON, TOOLBAR_ICON_SIZE, app_icon, symbol, menu_icons, update_dock
 from .sidebar import ConversationTree, ConversationGroup, GENERAL, BOTS, CHANNELS, PRIVATE, GROUPS, UNREAD_ROLE
 from .auth import KeyringError, OperSettings, forget_profile, secret, secret_id
+from .replies import reply_text
 from .whois import Whois
 from .updates import UpdatesDialog
 
+SOURCE_IDS = count(1)
 ROLE = Qt.ItemDataRole.UserRole
 STATUS = "• Servidor"
 ALERTS = "• Avisos"
 OPER_STATUS = "• IRCop"
+HELP = "• Ajuda da rede"
 WHOIS = "WHOIS · "
 CHAN = "#&+!"
 
 def informational(name):
-    return name in (STATUS, ALERTS, OPER_STATUS) or name.startswith(WHOIS)
+    return name in (STATUS, ALERTS, OPER_STATUS, HELP) or name.startswith(WHOIS)
 
 
 def message_time(message):
@@ -95,6 +99,7 @@ class Conversation:
     nicks: dict = field(default_factory=dict)
     topic: str = ""
     topic_info: str = ""
+    sources: dict = field(default_factory=dict)
     unread: int = 0
     names_pending: bool = False
     mentioned: bool = False
@@ -131,6 +136,8 @@ class Session:
     ranks: ChannelModes = field(default_factory=ChannelModes)
     whois: list[Whois] = field(default_factory=list)
     logs: deque = field(default_factory=lambda: deque(maxlen=2000))
+    playback: dict = field(default_factory=dict)
+    incoming: object = None
     departed: set[str] = field(default_factory=set)
 
     def running(self):
@@ -150,7 +157,7 @@ class Session:
         return self.key(nick) != self.key(self.nick) and any(self.key(nick) == self.key(n) for n in self.profile.ignored)
 
     def group_for(self, name):
-        if name in (ALERTS, OPER_STATUS):
+        if name in (ALERTS, OPER_STATUS, HELP):
             return GENERAL
         if self.is_channel(name):
             return CHANNELS
@@ -387,6 +394,8 @@ class CommandDialog(QDialog):
         _,syntax,secret,impact=entry
         syntax=syntax.replace("<canal>",self.channel or "<canal>").replace("<meu_nick>",self.session.nick)
         syntax = syntax.replace("<nick>", self.nick or "<nick>")
+        if self.nick and entry[0] in ("GLINE", "KLINE", "SHUN"):
+            syntax = syntax.replace("<user@host>", self.nick)
         self.syntax.setTextFormat(Qt.TextFormat.PlainText)
         self.syntax.setText("Sintaxe sugerida: "+(syntax or "consulte HELP")+". Substitua <...> e remova os opcionais [ ... ].")
         self.input.setEchoMode(QLineEdit.EchoMode.Password if secret else QLineEdit.EchoMode.Normal)
@@ -542,6 +551,9 @@ class MainWindow(QMainWindow):
         self.tray=None
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray=QSystemTrayIcon(self.windowIcon(),self); self.tray.show()
+        quick_action = self.settings.addAction("Buscar conversa…", self.quick_search)
+        quick_action.setShortcut(QKeySequence("Ctrl+P"))
+        self.addAction(quick_action)
         QShortcut(QKeySequence("Ctrl+F"),self).activated.connect(self.find_message)
         QShortcut(QKeySequence("Ctrl+Return"),self).activated.connect(self.submit)
         for p in self.profiles: self.add_profile(p)
@@ -905,7 +917,19 @@ class MainWindow(QMainWindow):
             prefix, _ = s.ranks.split(conv.nicks.get(s.key(sender), sender))
             sender = prefix + sender
         row = (stamp[-5:], sender, body, highlight)
+        if len(conv.rows) == conv.rows.maxlen:
+            conv.sources.pop(id(conv.rows[0]), None)
         conv.rows.append(row)
+        incoming = s.incoming
+        source = None
+        if incoming and incoming.raw and not isinstance(body, Whois):
+            source = next(SOURCE_IDS)
+            # Only received lines, kept in memory for the lifetime of the visible row.
+            conv.sources[id(row)] = (incoming.command, incoming.raw, source)
+        replay = incoming is not None and incoming.tags.get("batch") in s.playback
+        if replay:
+            s.playback[incoming.tags["batch"]].add(conv.name)
+
         if highlight and not outgoing and self.history_allowed(s, name):
             self.mentions.append((s.profile.id, conv.name, stamp, sender, body))
         if save and self.history_allowed(s, name):
@@ -920,9 +944,11 @@ class MainWindow(QMainWindow):
             if not saved:
                 s.logs.append((stamp, key, sender, body))
         selected = self.current == (s.profile.id, conv.name)
+        if self.hidden_event(s, conv, row):
+            return
         if selected:
-            self.append_html(*row)
-        if outgoing:
+            self.append_html(*row, source=source)
+        if outgoing or replay:
             return
         if not selected or self.isMinimized() or not self.isActiveWindow():
             conv.unread += 1
@@ -965,12 +991,14 @@ class MainWindow(QMainWindow):
             self.preview.clear()
             self.preview.hide()
 
-    def row_html(self,stamp,sender,body,highlight=False):
+    def row_html(self,stamp,sender,body,highlight=False,source=None):
         s, name = self.active()
         text_color="#dce4f0" if self.dark else "#233147"
         muted_color = "#94a3b8" if self.dark else "#59697e"
         accent = "#b3baff" if self.dark else "#4650b8"
         time = f'<span style="color:{muted_color};font-size:11px">{escape(stamp)}</span>'
+        if source is not None:
+            time = f'<a href="raw:{source}">{time}</a>'
         if isinstance(body, Whois):
             fields = "".join(
                 f'<br><span style="color:{muted_color}">{escape(label)}</span>&nbsp;&nbsp;{self.format_text(value)}'
@@ -995,13 +1023,13 @@ class MainWindow(QMainWindow):
             background, ink = ("#453822", "#ffda78") if self.dark else ("#fff0c2", "#734900")
             style = f"background-color:{background};"
             time += f'&nbsp;&nbsp;<b style="color:{ink}">@ menção</b>'
-        links = web_links(body) if s and s.is_channel(name) else ()
+        links = conversation_links(body, s.chantypes) if s and (s.is_channel(name) or not informational(name)) else ()
         return (f'<p style="{style}margin:5px 0"><span style="{style}">{time}&nbsp;&nbsp;{author}&nbsp;&nbsp;'
                 f'<span style="color:{text_color}">{self.format_text(body, background, links=links)}</span></span></p>')
 
-    def append_html(self,*row):
+    def append_html(self,*row,source=None):
         bar=self.chat.verticalScrollBar(); bottom=bar.maximum()-bar.value()<50
-        self.chat.append(self.row_html(*row))
+        self.chat.append(self.row_html(*row,source=source))
         if bottom: bar.setValue(bar.maximum())
 
     def format_text(self, text, background=None, *, links=()):
@@ -1030,6 +1058,8 @@ class MainWindow(QMainWindow):
             self.display_topic(conv)
         elif name == STATUS:
             self.subtitle.setText(f"{s.profile.host}:{s.profile.port}")
+        elif name == HELP:
+            self.subtitle.setText("Respostas a HELP e HELPOP desta rede")
         elif name == ALERTS:
             self.subtitle.setText("Modos de usuário, avisos e respostas da rede")
         elif name == OPER_STATUS:
@@ -1040,7 +1070,7 @@ class MainWindow(QMainWindow):
             self.subtitle.setText("Serviço da rede")
         else:
             self.subtitle.setText("Conversa privada")
-        self.chat.setHtml("".join(self.row_html(*row) for row in conv.rows))
+        self.chat.setHtml("".join(self.row_html(*row, source=conv.sources[id(row)][2] if id(row) in conv.sources else None) for row in conv.rows if not self.hidden_event(s, conv, row)))
         self.chat.moveCursor(QTextCursor.MoveOperation.End); self.update_nicks()
 
     def refresh_controls(self):
@@ -1114,6 +1144,7 @@ class MainWindow(QMainWindow):
         if ready:
             self.get_conv(s, ALERTS)
         else:
+            s.playback.clear()
             s.away = ""
             if self.bans and self.bans.session is s:
                 self.bans.reject()
@@ -1133,6 +1164,23 @@ class MainWindow(QMainWindow):
     def on_message(self,pid,token,m):
         s=self.sessions.get(pid)
         if not s or s.token is not token:return
+        if m.command == "BATCH" and m.params:
+            token = m.params[0]
+            if token.startswith("+") and m.params[1:2] in (("znc.in/playback",), ("chathistory",)):
+                s.playback[token[1:]] = set()
+            elif token.startswith("-"):
+                for name in sorted(s.playback.pop(token[1:], ())):
+                    if s.key(name) in s.convs:
+                        self.add_row(s, name, "•", "Você parou aqui · fim do histórico", outgoing=True)
+            return
+        previous = s.incoming
+        s.incoming = m
+        try:
+            self.receive_message(s, pid, m)
+        finally:
+            s.incoming = previous
+
+    def receive_message(self, s, pid, m):
         a=m.params; typ=m.command; nick=m.nick
         if typ == "TAGMSG":
             return
@@ -1187,6 +1235,18 @@ class MainWindow(QMainWindow):
         if typ in ("PRIVMSG", "NOTICE") and len(a) >= 2:
             self.receive_text(s, m)
             return
+        if typ in ("290", "292", "704", "705", "706"):
+            self.add_row(s, HELP, nick or "Servidor", reply_text(typ, a), message_time(m))
+            return
+        if typ in ("341", "600", "601", "604", "605", "730", "731"):
+            self.add_row(s, ALERTS, nick or "Servidor", reply_text(typ, a), message_time(m))
+            return
+        if typ == "INVITE" and len(a) >= 2:
+            self.add_row(s, ALERTS, "•", f"{nick} convidou {a[0]} para {a[1]}", message_time(m))
+            return
+        if typ == "MODE" and len(a) >= 2 and not s.is_channel(a[0]):
+            self.add_row(s, ALERTS, "•", f"{nick} alterou os modos de {a[0]} · {' '.join(a[1:])}", message_time(m))
+            return
         if typ == "SNOTICE":
             self.add_row(s, OPER_STATUS if s.oper else ALERTS, nick or "Servidor", f"{typ} {' '.join(a)}")
             return
@@ -1197,7 +1257,7 @@ class MainWindow(QMainWindow):
             if s.away_pending and len(a) > 1 and a[1].upper() == "AWAY":
                 s.away_pending = None
                 self.refresh_controls()
-            self.add_row(s, ALERTS, nick or "Servidor", f"{typ} {' '.join(a)}")
+            self.add_row(s, ALERTS, nick or "Servidor", reply_text(typ, a), message_time(m))
             return
         if typ=="JOIN" and a:
             ch=a[0]; conv=self.get_conv(s,ch)
@@ -1255,7 +1315,16 @@ class MainWindow(QMainWindow):
                 if member:
                     conv.nicks[s.key(member)] = entry
         elif typ=="366" and len(a)>=2:
-            self.get_conv(s,a[1]).names_pending=False
+            conv = self.get_conv(s, a[1])
+            if conv.names_pending:
+                counts = {}
+                for entry in conv.nicks.values():
+                    prefix, _ = s.ranks.split(entry)
+                    rank = prefix or "sem cargo"
+                    counts[rank] = counts.get(rank, 0) + 1
+                groups = ", ".join(f"{rank} {counts[rank]}" for rank in (*s.ranks.prefixes, "sem cargo") if rank in counts)
+                self.add_row(s, conv.name, "•", f"Usuários em {conv.name} · {len(conv.nicks)} no total · {groups}", message_time(m))
+            conv.names_pending = False
         elif typ in ("331", "332", "TOPIC"):
             if typ == "TOPIC" and len(a) >= 2:
                 target, topic = a[:2]
@@ -1292,7 +1361,8 @@ class MainWindow(QMainWindow):
             conv = self.get_conv(s, a[1])
             update_restrictions(conv.restrictions, a[2], snapshot=True)
         elif typ=="MODE" and a:
-            self.add_row(s,a[0],"•",f"{nick} MODE {' '.join(a)}", message_time(m))
+            for description in s.ranks.describe(nick, a[0], a[1] if len(a) > 1 else "", a[2:]):
+                self.add_row(s, a[0], "•", description, message_time(m))
             if s.is_channel(a[0]) and len(a) > 1:
                 conv = self.get_conv(s, a[0])
                 update_restrictions(conv.restrictions, a[1])
@@ -1307,7 +1377,7 @@ class MainWindow(QMainWindow):
                     try:s.client.send(f"NAMES {atom(a[0])}")
                     except ValueError:pass
         elif typ not in ("CAP","AUTHENTICATE"):
-            self.add_row(s,STATUS,nick or "Servidor",f"{typ} {' '.join(a)}")
+            self.add_row(s,STATUS,nick or "Servidor",reply_text(typ, a), message_time(m))
         if self.current[0]==pid: self.update_nicks()
 
     def request_channel_info(self, s, conv, command):
@@ -1411,7 +1481,7 @@ class MainWindow(QMainWindow):
         if text.startswith("/query "):
             self.query(text[7:].strip()); self.entry.clear(); return
         if text.startswith("/clear"):
-            self.get_conv(s,name).rows.clear(); self.render(); self.entry.clear(); return
+            self.get_conv(s,name).sources.clear(); self.get_conv(s,name).rows.clear(); self.render(); self.entry.clear(); return
         if text.startswith("/help"):
             self.add_row(s,name,"•","/join /part /msg /query /notice /me /topic /whois /whos /w /ww /away /back /ctcp /mode /raw /ns /cs /ms /hs /bs /os /gs"); self.entry.clear(); return
         if text.lower().startswith("/topic ") and not can_edit_topic(s, self.get_conv(s, name)):
@@ -1665,10 +1735,32 @@ class MainWindow(QMainWindow):
             update_list(self, s, "ignored", values)
         menu.addAction("Deixar de ignorar" if ignored else "Ignorar nick", toggle)
 
+    def hidden_event(self, s, conv, row):
+        kind = conv.sources.get(id(row), ("", ""))[0]
+        return kind in self.saved_profile(s).event_filters.get(s.key(conv.name), ())
+
+    def set_event_filter(self, s, name, kind, hide):
+        profile = self.saved_profile(s)
+        key = s.key(name)
+        kinds = set(profile.event_filters.get(key, ()))
+        if hide:
+            kinds.add(kind)
+        else:
+            kinds.discard(kind)
+        profile.event_filters[key] = sorted(kinds)
+        self.persist()
+        self.render()
+
     def channel_actions(self, menu, s, name):
         if not valid_word(name) or ":" in name:
             return
         saved = self.saved_profile(s)
+        filters = menu.addMenu("Ocultar eventos")
+        for kind, label in (("JOIN","Entradas"), ("PART","Saídas do canal"), ("QUIT","Desconexões"), ("MODE","Modos"), ("NICK","Trocas de nick"), ("KICK","Kicks")):
+            action = filters.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(kind in saved.event_filters.get(s.key(name), ()))
+            action.toggled.connect(lambda checked, k=kind: self.set_event_filter(s, name, k, checked))
         favorite = any(s.key(name) == s.key(ch) for ch in saved.favorites)
         def toggle():
             values = [ch for ch in saved.favorites if s.key(ch) != s.key(name)]
@@ -1774,7 +1866,18 @@ class MainWindow(QMainWindow):
             return ""
 
     def chat_link_clicked(self, url):
-        if url.scheme() == "nick":
+        s, name = self.active()
+        if url.scheme() == "raw":
+            self.show_original(url)
+        elif url.scheme() == "channel" and s:
+            ch = url.path(QUrl.ComponentFormattingOption.FullyDecoded)
+            if s.is_channel(ch) and valid_word(ch) and not any(c in ch for c in ",:"):
+                conv = s.convs.get(s.key(ch))
+                if conv and conv.joined:
+                    self.open_conv(s, conv.name)
+                elif s.ready:
+                    self.send(s, "JOIN " + atom(ch))
+        elif url.scheme() == "nick":
             self.chat_nick_clicked(url)
         else:
             self.open_external_link(url)
@@ -1797,6 +1900,20 @@ class MainWindow(QMainWindow):
         if s and s.is_channel(name) and nick:
             self.send(s, f"WHOIS {nick}")
 
+    def show_original(self, url):
+        s, name = self.active()
+        if not s or not url.path().isdigit():
+            return
+        source = int(url.path())
+        raw = next((line for _, line, key in self.get_conv(s, name).sources.values() if key == source), None)
+        if raw:
+            box = QMessageBox(self)
+            box.setWindowTitle("Linha IRC original")
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            box.setText(raw)
+            box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            box.exec()
+
     def chat_menu(self, pos):
         nick = self.link_nick(QUrl(self.chat.anchorAt(pos)))
         screen_pos = self.chat.viewport().mapToGlobal(pos)
@@ -1804,6 +1921,14 @@ class MainWindow(QMainWindow):
             self.show_nick_menu(nick, screen_pos)
         else:
             menu = self.chat.createStandardContextMenu(pos)
+            block = self.chat.cursorForPosition(pos).block()
+            it = block.begin()
+            while not it.atEnd():
+                url = QUrl(it.fragment().charFormat().anchorHref())
+                if url.scheme() == "raw":
+                    menu.addAction("Ver linha IRC original…", lambda checked=False, u=url: self.show_original(u))
+                    break
+                it += 1
             s, name = self.active()
             if s and s.is_channel(name):
                 self.channel_actions(menu, s, name)
@@ -1856,7 +1981,7 @@ class MainWindow(QMainWindow):
                                   self.apply_member_action(s, conv, nick, key, via))
         if s.oper:
             oper = menu.addMenu("IRCop")
-            for command in ("CHGHOST", "CHGIDENT", "CHGNAME", "SAJOIN", "SAPART", "TEMPSHUN", "KILL"):
+            for command in ("CHGHOST", "CHGIDENT", "CHGNAME", "SAJOIN", "SAPART", "TEMPSHUN", "KILL", "GLINE", "KLINE", "SHUN", "ZLINE", "GZLINE"):
                 oper.addAction(command + "…", lambda checked=False, cmd=command:
                                self.show_oper(action=cmd, nick=nick))
         return menu
@@ -1900,6 +2025,41 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("O acesso ou a lista de usuários mudou. Abra o menu novamente.", 5000)
             return
         self.send(s, line, confirm=False)
+
+    def quick_search(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Buscar rede ou conversa")
+        layout = QVBoxLayout(dialog)
+        term = QLineEdit()
+        term.setPlaceholderText("Nome da rede, canal ou nick")
+        layout.addWidget(term)
+        results = QListWidget()
+        layout.addWidget(results)
+        def refresh():
+            results.clear()
+            for s in self.sessions.values():
+                names = {s.key(STATUS): STATUS}
+                for conv in s.convs.values():
+                    names[s.key(conv.name)] = conv.name
+                    if term.text() and conv.joined:
+                        for entry in conv.nicks.values():
+                            nick = s.ranks.split(entry)[1]
+                            names.setdefault(s.key(nick), nick)
+                for name in names.values():
+                    label = s.profile.name if name == STATUS else f"{s.profile.name} · {name}"
+                    if term.text().casefold() in label.casefold():
+                        item = QListWidgetItem(label, results)
+                        item.setData(ROLE, (s.profile.id, name))
+            results.setCurrentRow(0)
+        term.textChanged.connect(refresh)
+        term.returnPressed.connect(dialog.accept)
+        results.itemActivated.connect(dialog.accept)
+        refresh()
+        if dialog.exec() and results.currentItem():
+            pid, name = results.currentItem().data(ROLE)
+            if pid in self.sessions:
+                self.open_conv(self.sessions[pid], name)
+        dialog.deleteLater()
 
     def find_message(self):
         text,ok=QInputDialog.getText(self,"Pesquisar conversa","Buscar no conteúdo carregado:")

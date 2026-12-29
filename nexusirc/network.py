@@ -190,7 +190,7 @@ class IRCConnection:
                 cap_done = True
         cap_done = False
         caps = {}
-        want = {"server-time", "message-tags", "multi-prefix", "away-notify", "account-notify",
+        want = {"batch", "server-time", "message-tags", "multi-prefix", "away-notify", "account-notify",
                 "extended-join", "draft/oper-tag"}
         if p.sasl_user:
             want.add("sasl")

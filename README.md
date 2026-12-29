@@ -124,6 +124,21 @@ O NexusIRC verifica o contraste com o fundo de cada trecho. Abaixo de [4,5 para 
 
 Use **Away** ou `/away fui almoçar`. O motivo é público em todos os canais em que você está na rede selecionada. Sem motivo, o cliente anuncia apenas a ausência. Use **Voltar** ou `/back` para anunciar o retorno. O cliente aguarda a [confirmação do servidor](https://modern.ircdocs.horse/#away-message) e envia uma ação por canal, em sequência. A rede pode impedir mensagens em canais moderados.
 
+## Navegação e histórico da ZNC
+
+- Use **Ctrl+P** e digite parte do nome de uma rede, conversa ou participante de um canal aberto. Selecione um resultado para abrir. **Ctrl+K** insere cores IRC.
+- Clique em **#canal** no chat para entrar naquela rede ou selecionar um canal já aberto.
+- No menu do canal, **Ocultar eventos** permite escolher quais entradas, saídas, trocas de nick, modos e kicks aparecem. Desmarque um item para rever os eventos ainda em memória.
+- Pelo horário ou pelo menu de contexto da mensagem recebida, abra **Ver linha IRC original**. A linha inclui as tags e o prefixo enviados pelo servidor e fica disponível durante a sessão, enquanto a mensagem estiver no buffer.
+- Quando o servidor marca um lote de histórico com IRCv3 BATCH (ZNC playback ou chathistory), as mensagens recuperadas preservam o destaque das menções e ficam antes de **Você parou aqui**. As notificações voltam para mensagens ao vivo.
+- Com status de IRCop, o menu do nick oferece **KILL**, **KLINE**, **GLINE**, **SHUN**, **ZLINE** e **GZLINE**. Revise o alvo, a duração e o motivo no editor. A rede verifica os privilégios do operador.
+
+## Modos e respostas da rede
+
+No canal, cada mudança de modo indica quem fez a alteração, o sinal e o alvo. Por exemplo, `MODE #NexusIRC +q drak` enviado por NexusIRC aparece como **NexusIRC aplicou o modo +q (owner) em drak**. A lista de usuários acompanha as mudanças de cargo anunciadas pela rede. Ao receber NAMES, o cliente mostra o total de usuários e a distribuição por prefixo.
+
+Convites e modos pessoais aparecem em **Avisos**. WHO, WHOWAS, listas de canais, ajuda, monitoramento e erros recebem descrições. As respostas numéricas específicas da rede conservam o código e a mensagem original quando o cliente não conhece seu significado.
+
 ## Saídas e moderação
 
 O canal mostra o motivo de PART, QUIT e KICK enviado pelo servidor, com as cores e os estilos IRC. O QUIT aparece em cada canal em comum e no privado já aberto. Para nicks ignorados, o cliente registra apenas a saída. Quando a rede omite o motivo, fica só o aviso do evento.
