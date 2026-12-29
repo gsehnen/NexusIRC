@@ -135,7 +135,7 @@ Use **Away** ou `/away fui almoçar`. O motivo é público em todos os canais em
 
 ## Modos e respostas da rede
 
-No canal, cada mudança de modo indica quem fez a alteração, o sinal e o alvo. Por exemplo, `MODE #NexusIRC +q drak` enviado por NexusIRC aparece como **NexusIRC aplicou o modo +q (owner) em drak**. A lista de usuários acompanha as mudanças de cargo anunciadas pela rede. Ao receber NAMES, o cliente mostra o total de usuários e a distribuição por prefixo.
+No canal, cada mudança de modo indica quem fez a alteração, o sinal e o alvo. Por exemplo, `MODE #NexusIRC +q drak` enviado por NexusIRC aparece como **NexusIRC aplicou o modo +q (owner) em drak**. A lista de usuários acompanha as mudanças de cargo anunciadas pela rede. Uma vez por entrada no canal, o cliente mostra o total de usuários e a distribuição por prefixo.
 
 Convites e modos pessoais aparecem em **Avisos**. WHO, WHOWAS, listas de canais, ajuda, monitoramento e erros recebem descrições. As respostas numéricas específicas da rede conservam o código e a mensagem original quando o cliente não conhece seu significado.
 

@@ -53,6 +53,17 @@ class ChannelTests(unittest.TestCase):
         cursor.setPosition(cursor.selectionStart() + 1)
         return cursor
 
+    def test_names_summary_once_per_join_while_members_keep_updating(self):
+        self.receive(":irc 353 eu = #lab :eu @Ana", ":irc 353 eu = #lab :Bia",
+                     ":irc 366 eu #lab :fim", ":irc MODE #lab -o Ana")
+        for _ in range(4):
+            self.receive(":irc 353 eu = #lab :eu +Ana Bia", ":irc 366 eu #lab :fim")
+        self.assertEqual(self.window.chat.toPlainText().count("Usuários em #lab"), 1)
+        self.assertEqual(self.session.convs["#lab"].nicks["ana"], "+Ana")
+        self.receive(":eu!u@h PART #lab", ":eu!u@h JOIN #lab",
+                     ":irc 353 eu = #lab :eu Ana", ":irc 366 eu #lab :fim")
+        self.assertIn("2 no total", self.window.chat.toPlainText())
+
     def test_invite_mode_and_names_summary(self):
         self.receive(":irc 353 eu = #lab :eu @Ana drak", ":irc 366 eu #lab :fim",
                      ":NexusIRC!s@h MODE #lab +q-v drak Ana", ":Ana!a@h INVITE eu :#outro")
