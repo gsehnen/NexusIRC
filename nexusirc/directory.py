@@ -30,6 +30,8 @@ class ChannelDirectory(QDialog):
         self.filter.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.search.textChanged.connect(self.filter.setFilterFixedString)
         self.table = QTreeView()
+        self.table.setObjectName("channelDirectory")
+        self.table.header().setObjectName("directoryHeader")
         self.table.setModel(self.filter)
         self.table.setRootIsDecorated(False)
         self.table.setAlternatingRowColors(True)

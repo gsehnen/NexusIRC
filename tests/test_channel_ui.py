@@ -120,6 +120,11 @@ class ChannelTests(unittest.TestCase):
         self.receive(":irc 321 eu Channel :Users Name", ":irc 322 eu #geral 11 :Café e conversa",
                      ":irc 322 eu #linux 2 :Linux", ":irc 322 eu #vazio 0 :",
                      ":irc 322 eu #LINUX 3 :Linux e redes", ":irc 323 eu :fim")
+        from PySide6.QtGui import QPalette
+        directory.table.ensurePolished()
+        palette = directory.table.palette()
+        self.assertEqual(palette.color(QPalette.ColorRole.AlternateBase).name(), "#1b2535")
+        self.assertEqual(palette.color(QPalette.ColorRole.Highlight).name(), "#344c65")
         self.assertEqual(directory.filter.rowCount(), 3)
         self.assertEqual(directory.filter.index(0, 1).data(), 11)
         self.assertIn("Sem tópico", [directory.filter.index(i, 2).data() for i in range(3)])
@@ -149,6 +154,8 @@ class ChannelTests(unittest.TestCase):
             w.preferences = QSettings(str(Path(temp) / "appearance.ini"), QSettings.Format.IniFormat)
             w.color_btn.menu().actions()[4].trigger()
             self.assertEqual(w.message_color, 4)
+            self.assertEqual(w.color_btn.text(), "Cor padrão · 04")
+            self.assertIn("salva", w.statusBar().currentMessage())
             w.preferences.sync()
             self.assertEqual(QSettings(w.preferences.fileName(), QSettings.Format.IniFormat).value("messageColor", type=int), 4)
             self.submit(",12 pessoas")

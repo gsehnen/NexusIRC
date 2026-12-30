@@ -87,4 +87,4 @@ Antes de enviar ao canal um trecho copiado de um privado, confirme o destino. Ao
 
 Digite `/list` para consultar os canais da rede ativa. Pesquise por nome ou tópico, clique no cabeçalho para ordenar e dê dois cliques em qualquer coluna para entrar. Passe o mouse sobre um tópico longo para ler o texto completo.
 
-Ao lado de **Formatar**, escolha **Cor** para definir a cor das suas mensagens em canais e privados. A escolha vale para as próximas sessões. Escolha **Padrão** para restaurar a cor original. Use **Away** e **Voltar** nessa mesma barra.
+Ao lado de **Formatar**, escolha **Cor padrão** para definir a cor das suas mensagens em canais e privados. A escolha vale para as próximas sessões. Escolha **Padrão** para restaurar a cor original. Use **Away** e **Voltar** nessa mesma barra.
