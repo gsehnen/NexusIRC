@@ -23,6 +23,11 @@ QTreeWidget { padding: 0 4px; show-decoration-selected: 0; }
 DARK = """
 QWidget { background: #131824; color: #e2e8f0; font-family: 'Inter','Noto Sans','Sans Serif'; font-size: 13px; }
 QMainWindow, QDialog { background: #101520; }
+QTreeView#channelDirectory { background-color: #141b28; alternate-background-color: #1b2535; color: #dce5f2; selection-background-color: #344c65; selection-color: #ffffff; border: 1px solid #202e41; }
+QTreeView#channelDirectory::item { padding: 4px; }
+QTreeView#channelDirectory::item:selected { background: #344c65; color: #ffffff; }
+QHeaderView#directoryHeader::section { background: #202e41; color: #dce5f2; border: none; padding: 5px; }
+QToolTip { background: #202e41; color: #dce5f2; border: 1px solid #344c65; padding: 4px; }
 QLabel { background: transparent; }
 QLabel#brand { font-size: 17px; font-weight: 800; color: #b3baff; }
 QFrame#replyBox { border-left: 3px solid #539e93; border-radius: 4px; }
@@ -55,6 +60,11 @@ QTabBar::tab:selected { background: #343c61; color: #e0e4ff; }
 
 LIGHT = """
 QWidget { background: #f4f6fa; color: #202a3b; font-family: 'Inter','Noto Sans','Sans Serif'; font-size: 13px; }
+QTreeView#channelDirectory { background-color: #ffffff; alternate-background-color: #edf2f8; color: #24364a; selection-background-color: #cbdef0; selection-color: #152f48; border: 1px solid #dce6ef; }
+QTreeView#channelDirectory::item { padding: 4px; }
+QTreeView#channelDirectory::item:selected { background: #cbdef0; color: #152f48; }
+QHeaderView#directoryHeader::section { background: #dce6ef; color: #24364a; border: none; padding: 5px; }
+QToolTip { background: #dce6ef; color: #24364a; border: 1px solid #cbdef0; padding: 4px; }
 QLabel { background: transparent; }
 QLabel#brand { color: #4650b8; font-size: 17px; font-weight: 800; }
 QFrame#replyBox { border-left: 3px solid #539e93; border-radius: 4px; }

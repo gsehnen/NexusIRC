@@ -592,7 +592,7 @@ class MainWindow(QMainWindow):
         self.format_btn.setIconSize(TOOLBAR_ICON_SIZE)
         self.format_btn.setIcon(symbol("format", self.dark, toolbar=True))
         footer.addWidget(self.format_btn)
-        self.color_btn = QPushButton("Cor")
+        self.color_btn = QPushButton()
         self.color_btn.setAccessibleName("Cor padrão das mensagens")
         self.color_btn.setMenu(color_menu(self.color_btn, self.set_message_color))
         self.preferences = QSettings(str(config.ROOT / "appearance.ini"), QSettings.Format.IniFormat, self)
@@ -1282,11 +1282,15 @@ class MainWindow(QMainWindow):
             swatch.fill(QColor(PALETTE[color]))
             icon = QIcon(swatch)
         self.color_btn.setIcon(icon)
-        self.color_btn.setToolTip("Cor das mensagens: " + ("padrão da rede" if color == 99 else f"{color:02d}"))
+        choice = "da rede" if color == 99 else f"{color:02d}"
+        self.color_btn.setText("Cor padrão · " + choice)
+        self.color_btn.setToolTip("Aplica esta cor às próximas mensagens e guarda a escolha ao fechar o NexusIRC.")
+        self.color_btn.setAccessibleName("Cor padrão das mensagens: " + choice)
 
     def set_message_color(self, color):
         self.preferences.setValue("messageColor", color)
         self.show_message_color(color)
+        self.statusBar().showMessage("Cor padrão salva para as próximas mensagens.", 4000)
 
     def preview_message(self, text):
         # Don't echo passwords or arbitrary commands into a second widget.
