@@ -70,15 +70,97 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual(w.entry.text(), "")
         w.entry.setText("outro")
         w.open_conv(s, "#lab")
-        self.assertEqual(w.entry.text(), "Ana: sim")
+        self.assertEqual(w.entry.text(), "sim")
         self.assertIn("pergunta", w.reply_label.text())
         s.client.capabilities = {"message-tags"}
         w.submit()
-        s.client.send.assert_called_with("@+draft/reply=original PRIVMSG #lab :Ana: sim")
+        s.client.send.assert_called_with("@+draft/reply=original PRIVMSG #lab :sim")
         self.receive("@+draft/reply=original :Anita!a@h PRIVMSG #lab :resposta")
         self.assertIn(f"jump:{source}", w.chat.toHtml())
         w.jump_to_source(source)
         self.assertIn("pergunta", w.chat.textCursor().selectedText())
+
+    def test_reply_card_cancel_fallback_and_anchor_appearance(self):
+        from PySide6.QtWidgets import QLabel
+        w, s = self.window, self.session
+        self.assertFalse(w.findChild(QLabel, "brandLogo").pixmap().isNull())
+        self.receive(":Ana!a@h PRIVMSG #lab :original <seguro>")
+        conv = s.convs["#lab"]
+        source = conv.sources[id(conv.rows[-1])][2]
+        link = QUrl(f"raw:{source}")
+        w.entry.setText("resposta")
+        w.start_reply(link)
+        self.assertTrue(w.reply_box.isVisible())
+        self.assertIn("&lt;seguro&gt;", w.reply_label.text())
+        QTest.keyClick(w.entry, Qt.Key.Key_Escape)
+        self.assertFalse(w.reply_box.isVisible())
+        self.assertEqual(w.entry.text(), "resposta")
+        w.start_reply(link)
+        w.submit()
+        s.client.send.assert_called_with("PRIVMSG #lab :Ana: resposta")
+        self.assertEqual(conv.links[id(conv.rows[-1])], ("Ana · original <seguro>", source))
+        self.assertFalse(w.reply_box.isVisible())
+        formats = []
+        block = w.chat.document().begin()
+        while block.isValid():
+            part = block.begin()
+            while not part.atEnd():
+                fmt = part.fragment().charFormat()
+                if fmt.anchorHref() in (f"raw:{source}", f"jump:{source}"):
+                    formats.append(fmt)
+                part += 1
+            block = block.next()
+        self.assertGreaterEqual(len(formats), 2)
+        self.assertFalse(any(fmt.fontUnderline() for fmt in formats))
+
+    def test_list_topics_search_sort_double_click_and_refresh(self):
+        self.submit("/list")
+        self.session.client.send.assert_called_with("LIST")
+        directory = self.window.directories[self.session.profile.id]
+        self.receive(":irc 321 eu Channel :Users Name", ":irc 322 eu #geral 11 :Café e conversa",
+                     ":irc 322 eu #linux 2 :Linux", ":irc 322 eu #vazio 0 :",
+                     ":irc 322 eu #LINUX 3 :Linux e redes", ":irc 323 eu :fim")
+        self.assertEqual(directory.filter.rowCount(), 3)
+        self.assertEqual(directory.filter.index(0, 1).data(), 11)
+        self.assertIn("Sem tópico", [directory.filter.index(i, 2).data() for i in range(3)])
+        directory.search.setText("REDES")
+        self.assertEqual(directory.filter.rowCount(), 1)
+        index = directory.filter.index(0, 2)
+        viewport = directory.table.viewport()
+        pos = directory.table.visualRect(index).center()
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=pos)
+        QTest.mouseDClick(viewport, Qt.MouseButton.LeftButton, pos=pos)
+        self.session.client.send.assert_called_with("JOIN #linux")
+        self.assertFalse(directory.isVisible())
+        self.submit("/list #novo")
+        self.session.client.send.assert_called_with("LIST #novo")
+        self.assertEqual(directory.model.rowCount(), 0)
+        self.submit("/list")
+        self.assertTrue(directory.pending)
+        self.receive(":irc 323 eu :fim")
+        self.assertIn("0 canais", directory.status.text())
+        self.window.disconnected(self.session)
+        self.assertNotIn(self.session.profile.id, self.window.directories)
+
+    def test_persistent_color_messages_actions_services_and_reset(self):
+        from PySide6.QtCore import QSettings
+        w = self.window
+        with tempfile.TemporaryDirectory() as temp:
+            w.preferences = QSettings(str(Path(temp) / "appearance.ini"), QSettings.Format.IniFormat)
+            w.color_btn.menu().actions()[4].trigger()
+            self.assertEqual(w.message_color, 4)
+            w.preferences.sync()
+            self.assertEqual(QSettings(w.preferences.fileName(), QSettings.Format.IniFormat).value("messageColor", type=int), 4)
+            self.submit(",12 pessoas")
+            self.session.client.send.assert_called_with("PRIVMSG #lab :\x0304\x02\x02,12 pessoas")
+            self.submit("/me sorri")
+            self.session.client.send.assert_called_with("PRIVMSG #lab :\x01ACTION \x0304sorri\x01")
+            self.submit("/msg NickServ HELP")
+            self.session.client.send.assert_called_with("PRIVMSG NickServ :HELP")
+            w.color_btn.menu().actions()[-1].trigger()
+            self.submit("normal")
+            self.session.client.send.assert_called_with("PRIVMSG #lab :normal")
+            self.assertEqual(w.away_btn.geometry().center().y(), w.format_btn.geometry().center().y())
 
     def test_masks_modes_card_moderation_and_seen(self):
         from nexusirc.conversation import mask_preview
@@ -357,7 +439,7 @@ class ChannelTests(unittest.TestCase):
             question.assert_not_called()
             cursor = self.cursor_at("guia")
             self.assertEqual(cursor.charFormat().anchorHref(), url)
-            self.assertTrue(cursor.charFormat().fontUnderline())
+            self.assertFalse(cursor.charFormat().fontUnderline())
             self.assertFalse(self.cursor_at("). Ou").charFormat().isAnchor())
             self.assertEqual(self.cursor_at("www.example.org").charFormat().anchorHref(), "https://www.example.org")
             pos = w.chat.cursorRect(cursor).center()

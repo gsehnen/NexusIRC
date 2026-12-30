@@ -1,5 +1,12 @@
 # Novidades do NexusIRC
 
+## 0.4.0
+
+- Escolha uma cor de texto permanente ao lado de Formatar. Away e Voltar também ficam junto ao campo de mensagem.
+- Digite /list para explorar os canais da rede. Consulte tópicos e número de pessoas, pesquise a lista e entre com dois cliques.
+- As respostas mostram o trecho citado junto ao rascunho e no chat, com atalho à mensagem original quando disponível.
+- A barra superior ficou mais compacta e ganhou o logo do NexusIRC. Horários e resumos da ZNC têm cores mais suaves e links sem sublinhado.
+
 ## 0.3.0
 
 - Rascunhos por conversa, Tab para completar nicks e respostas com referência à mensagem original nas redes IRCv3 compatíveis.
