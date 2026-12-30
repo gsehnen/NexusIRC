@@ -74,3 +74,13 @@ A ação Kickban envia um único comando. A expulsão junto com o banimento depe
 Em **Configurações → IRCop**, selecione o perfil e configure OPER mesmo sem conexão. Para autenticação imediata, use **Autenticar agora** com TLS. Consulte o resultado e os modos de usuário em **Avisos gerais → Avisos**. A aba **IRCop** aparece após a confirmação de operador pelo servidor e fecha ao perder esse status ou desconectar. Ela recebe SNOTICES e notices identificados como mensagens de operador. As respostas de OperServ ficam em **Avisos dos serviços**.
 
 Assim que o servidor confirmar o status de operador, o menu do nick oferece CHGHOST, CHGIDENT, CHGNAME, SAJOIN, SAPART, TEMPSHUN e KILL com o alvo preenchido. Revise os parâmetros antes de confirmar. As permissões dependem da [operclass configurada na rede](https://www.unrealircd.org/docs/Operclass_permissions).
+
+### Conversas e moderação
+
+Cada conversa guarda o rascunho enquanto estiver aberta. Use Tab para alternar entre os nicks que começam com o trecho digitado. No corpo da mensagem, clique com o botão direito e escolha Responder. Esc cancela a referência. Em redes com tags IRCv3, a resposta pode levar à original enquanto ela estiver carregada.
+
+No menu do canal, escolha Silenciar canal por uma hora e defina se deseja receber menções. Na reprodução da ZNC, o resumo indica quantas mensagens, menções e mudanças de tópico chegaram. Clique no resumo para ir à primeira menção. Um separador marca as mudanças de dia.
+
+Use o menu do canal para inspecionar modos ou pesquisar o histórico de moderação. Ao aplicar um ban por máscara, confira quem corresponde e quantos usuários têm host desconhecido. Abra Ver ficha no menu do nick para consultar a conta e os cargos em comum. Digite `/visto Ana` para consultar a última atividade que o cliente observou na rede.
+
+Antes de enviar ao canal um trecho copiado de um privado, confirme o destino. Ao clicar em um link, confira o domínio ou escolha Copiar endereço.

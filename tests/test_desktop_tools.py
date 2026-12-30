@@ -141,6 +141,8 @@ class DesktopTest(unittest.TestCase):
                 self.sent.assert_called_with(f"PRIVMSG {name} :{client_message()}")
                 actions["Informações da máquina…"].trigger()
                 self.sent.assert_called_with(f"PRIVMSG {name} :{system_message()}")
+        self.assertEqual(self.w.entry.text(), "")
+        self.w.open_conv(self.s, "#Teste")
         self.assertEqual(self.w.entry.text(), "rascunho")
         self.c.leave()
         self.assertFalse(self.w.can_share(self.s, "#Teste"))

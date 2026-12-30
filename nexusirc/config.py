@@ -105,6 +105,8 @@ class History:
             self.db.create_function("search_text", 1, lambda text: clean_text(text).casefold())
             path.chmod(0o600)
             self.db.execute("CREATE TABLE IF NOT EXISTS chat (id INTEGER PRIMARY KEY, profile TEXT, target TEXT, stamp TEXT, sender TEXT, body TEXT)")
+            if "kind" not in {row[1] for row in self.db.execute("PRAGMA table_info(chat)")}:
+                self.db.execute("ALTER TABLE chat ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
             self.db.execute("CREATE INDEX IF NOT EXISTS chat_target ON chat(profile,target,id)")
             self.db.execute("CREATE TABLE IF NOT EXISTS archived (profile TEXT PRIMARY KEY, name TEXT NOT NULL)")
         return self.db
@@ -122,13 +124,30 @@ class History:
             return {}
         return dict(self.connect().execute("SELECT profile, name FROM archived ORDER BY name"))
 
-    def add(self, profile, target, stamp, sender, body):
+    def add(self, profile, target, stamp, sender, body, kind=""):
         db = self.connect()
-        db.execute("INSERT INTO chat(profile,target,stamp,sender,body) VALUES (?,?,?,?,?)", (profile,target,stamp,sender,body))
+        db.execute("INSERT INTO chat(profile,target,stamp,sender,body,kind) VALUES (?,?,?,?,?,?)", (profile,target,stamp,sender,body,kind))
         db.commit()
 
     def last(self, profile, target, limit=200):
-        return self.connect().execute("SELECT substr(stamp,-5),sender,body FROM chat WHERE profile=? AND target=? ORDER BY id DESC LIMIT ?", (profile,target,limit)).fetchall()[::-1]
+        return self.connect().execute("SELECT stamp,sender,body FROM chat WHERE profile=? AND target=? ORDER BY id DESC LIMIT ?", (profile,target,limit)).fetchall()[::-1]
+
+    def moderation(self, profile, target):
+        if not self.exists():
+            return []
+        return [f"{stamp} · {body}" for stamp, body in self.connect().execute(
+            "SELECT stamp,body FROM chat WHERE profile=? AND target=? AND kind='moderation' ORDER BY id DESC",
+            (profile, target))]
+
+    def observed(self, profile, nick, ranks, key):
+        if self.exists():
+            for stamp, target, sender, body in self.connect().execute(
+                    "SELECT stamp,target,sender,body FROM chat WHERE profile=? ORDER BY id DESC", (profile,)):
+                if key(ranks.split(sender)[1]) == key(nick):
+                    return f"{stamp} · {target} · {body}"
+                if sender == "•" and any(
+                        key(body).startswith(key(nick) + verb) for verb in (" entrou", " saiu", " desconectou")):
+                    return f"{stamp} · {target} · {body}"
 
     def targets(self, profile):
         if not self.exists():

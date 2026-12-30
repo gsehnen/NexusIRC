@@ -1,5 +1,14 @@
 # Novidades do NexusIRC
 
+## 0.3.0
+
+- Rascunhos por conversa, Tab para completar nicks e respostas com referência à mensagem original nas redes IRCv3 compatíveis.
+- Silencie canais por uma hora, com opção de receber menções. O resumo da ZNC leva à primeira menção e os separadores de data identificam a virada do dia.
+- Confira a máscara de ban antes do envio, pesquise o histórico de moderação e consulte os modos ativos do canal.
+- Abra a ficha do nick para consultar WHOIS, conta e cargos nos canais em comum. Use /visto para consultar a última atividade conhecida.
+- O cliente avisa ao enviar texto copiado de um privado para um canal. O aviso de link externo destaca o domínio e permite copiar o endereço.
+- Use Ctrl+P para buscar conversas, abra canais pelo chat e consulte a linha IRC original. Os filtros de eventos e os comandos de IRCop ficam nos menus de contexto.
+
 ## 0.2.0
 
 - Novas instalações já entram em #nexusirc na Virtualife. Escolha as redes e os canais favoritos para abrir automaticamente.

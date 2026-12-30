@@ -32,6 +32,7 @@ class IRCConnection:
         self.pending = queue.Queue(maxsize=256)
         self.sock = None
         self.thread = None
+        self.capabilities = set()
         self.ready = False
         self.connected = False
 
@@ -190,7 +191,8 @@ class IRCConnection:
                 cap_done = True
         cap_done = False
         caps = {}
-        want = {"batch", "server-time", "message-tags", "multi-prefix", "away-notify", "account-notify",
+        self.capabilities.clear()
+        want = {"userhost-in-names", "batch", "server-time", "message-tags", "multi-prefix", "away-notify", "account-notify",
                 "extended-join", "draft/oper-tag"}
         if p.sasl_user:
             want.add("sasl")
@@ -247,6 +249,7 @@ class IRCConnection:
                         else:
                             end_cap()
                     elif sub == "ACK" and not cap_done:
+                        self.capabilities.update(a[-1].split())
                         if p.sasl_user and "sasl" in a[-1].split():
                             write("AUTHENTICATE PLAIN")
                         elif p.sasl_user:

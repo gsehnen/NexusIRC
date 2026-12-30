@@ -53,6 +53,97 @@ class ChannelTests(unittest.TestCase):
         cursor.setPosition(cursor.selectionStart() + 1)
         return cursor
 
+    def test_drafts_completion_and_reply_navigation(self):
+        w, s = self.window, self.session
+        self.receive(":Ana!a@h JOIN #lab", ":Anita!a@h JOIN #lab",
+                     "@msgid=original :Ana!a@h PRIVMSG #lab :pergunta")
+        w.entry.setText("an")
+        for expected in ("Ana: ", "Anita: "):
+            QTest.keyClick(w.entry, Qt.Key.Key_Tab)
+            self.assertEqual(w.entry.text(), expected)
+        w.entry.clear()
+        conv = s.convs["#lab"]
+        source = conv.ids["original"]
+        w.start_reply(QUrl(f"raw:{source}"))
+        w.entry.insert("sim")
+        w.open_conv(s, "Bia")
+        self.assertEqual(w.entry.text(), "")
+        w.entry.setText("outro")
+        w.open_conv(s, "#lab")
+        self.assertEqual(w.entry.text(), "Ana: sim")
+        self.assertIn("pergunta", w.reply_label.text())
+        s.client.capabilities = {"message-tags"}
+        w.submit()
+        s.client.send.assert_called_with("@+draft/reply=original PRIVMSG #lab :Ana: sim")
+        self.receive("@+draft/reply=original :Anita!a@h PRIVMSG #lab :resposta")
+        self.assertIn(f"jump:{source}", w.chat.toHtml())
+        w.jump_to_source(source)
+        self.assertIn("pergunta", w.chat.textCursor().selectedText())
+
+    def test_masks_modes_card_moderation_and_seen(self):
+        from nexusirc.conversation import mask_preview
+        w, s = self.window, self.session
+        s.profile.history = False
+        self.receive(":Ana!a@teste.net JOIN #lab", ":irc 353 eu = #lab :eu Ana Bia",
+                     ":irc 366 eu #lab :fim", ":irc 324 eu #lab +nt", ":Drak MODE #lab +o Ana")
+        conv = s.convs["#lab"]
+        self.assertIn("(1): Ana", mask_preview(s, conv, "*!*@teste.net"))
+        self.assertIn("Sem ident/host: 1", mask_preview(s, conv, "*!*@teste.net"))
+        with patch.object(QMessageBox, "information") as info:
+            w.inspect_modes(s, "#lab")
+            self.assertIn("Tópico protegido", info.call_args.args[2])
+        self.assertIn("Ana", s.moderation["#lab"][-1])
+        self.submit("/visto ana")
+        self.assertIn("Ana entrou", conv.rows[-1][2])
+        w.user_card(s, "Ana")
+        self.receive(":irc 330 eu Ana conta :identificada")
+        self.assertIn(("Em comum", "#lab · @Ana"), s.whois[-1].details)
+        self.assertIn(("Conta", "conta"), s.whois[-1].details)
+
+    def test_recap_and_mute_options(self):
+        w, s = self.window, self.session
+        self.receive(":znc BATCH +x znc.in/playback #lab",
+                     "@batch=x :Ana!a@h PRIVMSG #lab :eu, oi",
+                     "@batch=x :Ana!a@h TOPIC #lab :novo", ":znc BATCH -x")
+        conv = s.convs["#lab"]
+        summary, source = conv.links[id(conv.rows[-1])]
+        self.assertEqual(summary, "1 mensagem · 1 menção · 1 mudança de tópico")
+        self.assertIsNotNone(source)
+        menu = QMenu()
+        w.channel_actions(menu, s, "#lab")
+        mute = next(a.menu() for a in menu.actions() if a.text() == "Silenciar canal")
+        w.open_conv(s, "Bia")
+        mute.actions()[0].trigger()
+        self.receive(":Ana!a@h PRIVMSG #lab :eu, oi")
+        self.assertEqual(conv.attention, 0)
+        mute.actions()[1].trigger()
+        self.receive(":Ana!a@h PRIVMSG #lab :eu, oi")
+        self.assertGreater(conv.attention, 0)
+
+    def test_clipboard_private_and_external_link(self):
+        from PySide6.QtCore import QTimer
+        from nexusirc.conversation import confirm_link
+        w, s = self.window, self.session
+        self.receive(":Ana!a@h PRIVMSG eu :texto reservado")
+        w.open_conv(s, "Ana")
+        w.chat.setTextCursor(w.chat.document().find("texto reservado"))
+        w.chat.copy()
+        w.open_conv(s, "#lab")
+        w.entry.paste()
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as prompt:
+            w.submit()
+            self.assertIn("Ana", prompt.call_args.args[2])
+            self.assertEqual(w.entry.text(), "texto reservado")
+        details = []
+        def copy_address():
+            box = QApplication.activeModalWidget()
+            details.append(box.text())
+            next(button for button in box.buttons() if button.text() == "Copiar endereço").click()
+        QTimer.singleShot(0, copy_address)
+        self.assertFalse(confirm_link(w, "example.org", "https://example.org/teste"))
+        self.assertIn("<b>example.org</b>", details[0])
+        self.assertEqual(QApplication.clipboard().text(), "https://example.org/teste")
+
     def test_names_summary_once_per_join_while_members_keep_updating(self):
         self.receive(":irc 353 eu = #lab :eu @Ana", ":irc 353 eu = #lab :Bia",
                      ":irc 366 eu #lab :fim", ":irc MODE #lab -o Ana")
@@ -106,7 +197,8 @@ class ChannelTests(unittest.TestCase):
                      "@time=2026-12-28T10:00:00Z :Ana!a@h PRIVMSG #lab :eu, antiga",
                      "@time=2026-12-29T15:00:03Z :Ana!a@h PRIVMSG #lab :ao vivo")
         rows = self.session.convs["#lab"].rows
-        self.assertIn("Você parou aqui", rows[-2][2])
+        self.assertTrue(any("Você parou aqui" in row[2] for row in list(rows)[-3:-1]))
+        self.assertEqual(rows[-2][2], "Terça-feira, 29 de dezembro de 2026")
         self.assertEqual(rows[-1][2], "ao vivo")
         self.receive("@time=2026-12-28T12:00:00Z :Bia!a@h PRIVMSG eu :eu, privada antiga")
         QTest.qWait(1500)
@@ -259,8 +351,7 @@ class ChannelTests(unittest.TestCase):
         w = self.window
         url = "https://example.org/guia?canal=1&modo=2#dicas"
         with patch("nexusirc.app.QDesktopServices.openUrl", return_value=True) as browser, \
-                patch.object(QMessageBox, "question", side_effect=[
-                    QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]) as question:
+                patch("nexusirc.app.confirm_link", side_effect=[False, True]) as question:
             self.receive(f":Ana!a@h PRIVMSG #lab :Visite ({url}). Ou www.example.org!")
             browser.assert_not_called()
             question.assert_not_called()
@@ -271,9 +362,8 @@ class ChannelTests(unittest.TestCase):
             self.assertEqual(self.cursor_at("www.example.org").charFormat().anchorHref(), "https://www.example.org")
             pos = w.chat.cursorRect(cursor).center()
             QTest.mouseClick(w.chat.viewport(), Qt.MouseButton.LeftButton, pos=pos)
-            self.assertEqual(question.call_args.args[1], "Link externo")
+            self.assertEqual(question.call_args.args[1], "example.org")
             self.assertIn(url, question.call_args.args[2])
-            self.assertEqual(question.call_args.args[-1], QMessageBox.StandardButton.No)
             browser.assert_not_called()
             QTest.mouseClick(w.chat.viewport(), Qt.MouseButton.LeftButton, pos=pos)
             browser.assert_called_once_with(QUrl(url))
@@ -285,8 +375,7 @@ class ChannelTests(unittest.TestCase):
         self.assertFalse(w.subtitle.openExternalLinks())
         self.assertFalse(w.chat.openExternalLinks())
         with patch("nexusirc.app.QDesktopServices.openUrl", return_value=True) as browser, \
-                patch.object(QMessageBox, "question", side_effect=[
-                    QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]) as question:
+                patch("nexusirc.app.confirm_link", side_effect=[False, True]) as question:
             self.receive(":irc 332 eu #lab :https://exemplo.org/teste <b>texto</b>")
             self.assertIn("&lt;b&gt;texto&lt;/b&gt;", w.subtitle.text())
             self.assertEqual(self.cursor_at("exemplo.org/teste").charFormat().anchorHref(),
@@ -372,7 +461,7 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual(list(web_links(" ".join(urls))), [])
         with patch("nexusirc.app.QDesktopServices.openUrl", return_value=False) as browser, \
                 patch.object(QMessageBox, "warning") as warning, \
-                patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as question:
+                patch("nexusirc.app.confirm_link", return_value=True) as question:
             for url in urls:
                 w.subtitle.linkActivated.emit(url)
                 w.chat.anchorClicked.emit(QUrl(url))
@@ -505,7 +594,7 @@ class ChannelTests(unittest.TestCase):
             self.assertIn("+Ana", w.chat.toPlainText())
             self.submit("/w Nova")
             self.receive(":irc 311 eu Nova ident host * :Nome", ":irc 318 eu Nova :done")
-            self.assertEqual([r[1] for r in w.history.last(s.profile.id, "#lab")], ["^Ana", "+Nova"])
+            self.assertEqual([r[1] for r in w.history.last(s.profile.id, "#lab") if r[1] != "•"], ["^Ana", "+Nova"])
             self.assertEqual(len(w.history.last(s.profile.id, "#outro")), 1)
             w.history.close()
 

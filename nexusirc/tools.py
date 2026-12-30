@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QVBoxLayout,
 )
 
+from .conversation import mask_preview
 from . import config
 from .channel import can_manage_bans
 from .protocol import clean_text, pack
@@ -194,6 +195,8 @@ class MentionsDialog(ListDialog):
         self.refresh()
 
 
+
+
 class BansDialog(ListDialog):
     def __init__(self, parent, session, conv):
         super().__init__(parent, f"Banimentos · {conv.name} · {session.profile.name}",
@@ -257,7 +260,7 @@ class BansDialog(ListDialog):
             QMessageBox.warning(self, "Banimentos", str(exc))
             return
         if QMessageBox.question(self, "Confirmar banimento",
-                                f"Enviar <b>{escape(line)}</b> para a rede?", YES | NO, NO) != YES:
+                                f"Enviar <b>{escape(line)}</b> para a rede?<br>{escape(mask_preview(self.session, self.conv, mask)) if add else ''}", YES | NO, NO) != YES:
             return
         if self.allowed() and self.parent().send(self.session, line, confirm=False):
             self.entry.clear()
