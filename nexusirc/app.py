@@ -9,8 +9,8 @@ from datetime import datetime
 from html import escape
 from itertools import count
 from urllib.parse import quote
-from PySide6.QtCore import Qt, QObject, Signal, QTimer, QStringListModel, QUrl, QEvent
-from PySide6.QtGui import QColor, QKeySequence, QShortcut, QTextCursor, QIcon, QDesktopServices
+from PySide6.QtCore import Qt, QObject, Signal, QTimer, QStringListModel, QUrl, QEvent, QSettings
+from PySide6.QtGui import QColor, QKeySequence, QShortcut, QTextCursor, QIcon, QPixmap, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame, QVBoxLayout, QHBoxLayout, QSplitter,
     QLabel, QPushButton, QTreeWidgetItem, QListWidget, QLineEdit, QTextBrowser,
@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
     QInputDialog, QMenu, QSystemTrayIcon, QCompleter, QListWidgetItem, QFileDialog, QScrollArea
 )
 from . import __version__
+from . import config
+from .directory import ChannelDirectory
 from .conversation import MODE_LABELS, calendar_label, confirm_link, mask_preview, searchable
 from .config import Profile, History, first_profile, load_profiles, save_profiles, export_profiles
 from .network import IRCConnection, certificate_for, fingerprint
@@ -31,8 +33,8 @@ from .channel import can_edit_topic, can_manage_bans, member_actions, member_com
 from .aliases import AliasDialog, expand_alias
 from .logs import LogsDialog
 from .theme import DARK, LIGHT, nick_style
-from .formatting import TOKEN, render as render_formatting
-from .richtext import IrcLineEdit, TopicDialog, label_html, web_links, web_url, conversation_links
+from .formatting import PALETTE, TOKEN, render as render_formatting
+from .richtext import color_menu, IrcLineEdit, TopicDialog, label_html, web_links, web_url, conversation_links
 from .icons import ICON, TOOLBAR_ICON_SIZE, app_icon, symbol, menu_icons, update_dock
 from .sidebar import ConversationTree, ConversationGroup, GENERAL, BOTS, CHANNELS, PRIVATE, GROUPS, UNREAD_ROLE
 from .auth import KeyringError, OperSettings, forget_profile, secret, secret_id
@@ -457,6 +459,7 @@ class MainWindow(QMainWindow):
         self.history=History()
         self.mentions = deque(maxlen=300)
         self.bans = None
+        self.directories = {}
         self.bridge=Bridge()
         self.bridge.message.connect(self.on_message)
         self.bridge.status.connect(self.on_status)
@@ -468,15 +471,22 @@ class MainWindow(QMainWindow):
         self.nick_model=QStringListModel(self); self.completion.setModel(self.nick_model)
         outer=QWidget(); self.setCentralWidget(outer); main=QVBoxLayout(outer); main.setContentsMargins(14,14,14,8); main.setSpacing(12)
         top=QHBoxLayout()
-        top.setSpacing(7)
+        top.setSpacing(4)
+        logo = QLabel()
+        logo.setObjectName("brandLogo")
+        logo.setPixmap(QIcon(ICON).pixmap(28, 28))
+        logo.setAccessibleName("Logo NexusIRC")
+        top.addWidget(logo)
         brand=QLabel("NexusIRC"); brand.setObjectName("brand"); top.addWidget(brand)
-        top.addStretch()
+        top.addSpacing(12)
         self.new_btn=button("Nova rede",self.new_network,True); top.addWidget(self.new_btn)
         self.connect_btn=button("Conectar",self.connect_current); top.addWidget(self.connect_btn)
         self.disconnect_btn=button("Desconectar",self.disconnect_current); top.addWidget(self.disconnect_btn)
+        top.addSpacing(9)
         self.join_btn=button("Entrar em canal",self.join_channel); top.addWidget(self.join_btn)
         self.query_btn=button("Abrir PVT",self.open_private); top.addWidget(self.query_btn)
-        self.away_btn=button("Away",self.toggle_away); top.addWidget(self.away_btn)
+        self.away_btn=button("Away",self.toggle_away)
+        top.addStretch()
         self.logs_btn = button("Logs", self.show_logs)
         top.addWidget(self.logs_btn)
         settings = QPushButton("Configurações")
@@ -558,9 +568,20 @@ class MainWindow(QMainWindow):
         self.private_copy = None
         QApplication.clipboard().dataChanged.connect(self.track_copy)
         self.entry.textEdited.connect(self.track_private_draft)
-        self.reply_label = muted("")
-        self.reply_label.hide()
-        c.addWidget(self.reply_label)
+        self.reply_box = QFrame()
+        self.reply_box.setObjectName("replyBox")
+        reply_layout = QHBoxLayout(self.reply_box)
+        reply_layout.setContentsMargins(10, 4, 5, 4)
+        self.reply_label = QLabel()
+        self.reply_label.setWordWrap(True)
+        self.reply_label.setTextFormat(Qt.TextFormat.RichText)
+        reply_layout.addWidget(self.reply_label, 1)
+        cancel = button("×", self.cancel_reply)
+        cancel.setAccessibleName("Cancelar resposta")
+        cancel.setToolTip("Cancelar resposta (Esc)")
+        reply_layout.addWidget(cancel)
+        self.reply_box.hide()
+        c.addWidget(self.reply_box)
         self.entry.setToolTip("Ctrl+K para cores IRC · Ctrl+B para negrito · Ctrl+O para restaurar")
         self.entry.textChanged.connect(self.preview_message)
         self.entry.setCompleter(self.completion); footer.addWidget(self.entry,1)
@@ -571,6 +592,14 @@ class MainWindow(QMainWindow):
         self.format_btn.setIconSize(TOOLBAR_ICON_SIZE)
         self.format_btn.setIcon(symbol("format", self.dark, toolbar=True))
         footer.addWidget(self.format_btn)
+        self.color_btn = QPushButton("Cor")
+        self.color_btn.setAccessibleName("Cor padrão das mensagens")
+        self.color_btn.setMenu(color_menu(self.color_btn, self.set_message_color))
+        self.preferences = QSettings(str(config.ROOT / "appearance.ini"), QSettings.Format.IniFormat, self)
+        color = str(self.preferences.value("messageColor", 99))
+        self.show_message_color(int(color) if color.isascii() and color.isdigit() and len(color) <= 2 else 99)
+        footer.addWidget(self.color_btn)
+        footer.addWidget(self.away_btn)
         self.send_btn=button("Enviar",self.submit,True); footer.addWidget(self.send_btn); c.addLayout(footer)
         split.addWidget(center)
         self.sidebar = right = QFrame(); right.setObjectName("right"); r=QVBoxLayout(right); r.setContentsMargins(12,12,12,12)
@@ -789,6 +818,10 @@ class MainWindow(QMainWindow):
             return
         self.profiles = remaining
         self.mentions = deque((row for row in self.mentions if row[0] != pid), maxlen=300)
+        directory = self.directories.pop(pid, None)
+        if directory:
+            directory.close()
+            directory.deleteLater()
         del self.sessions[pid]
         s.ready = s.oper = False
         s.away_pending = s.announcement = None
@@ -899,8 +932,18 @@ class MainWindow(QMainWindow):
         self.update_badge()
 
     def display_reply(self, conv):
-        self.reply_label.setText(f"Respondendo a {conv.reply[0]} · {conv.reply[1]}" if conv.reply else "")
-        self.reply_label.setVisible(bool(conv.reply))
+        if conv.reply:
+            nick, excerpt = conv.reply[:2]
+            self.reply_label.setText(f"<b>Respondendo a {escape(nick)}</b><br>{escape(excerpt)}")
+        self.reply_box.setVisible(bool(conv.reply))
+
+    def cancel_reply(self):
+        s, name = self.active()
+        if s:
+            conv = self.get_conv(s, name)
+            conv.reply = ()
+            self.display_reply(conv)
+            self.entry.setFocus()
 
     def reply_target(self, url):
         s, name = self.active()
@@ -913,7 +956,7 @@ class MainWindow(QMainWindow):
                     msgid = msg.tags.get("msgid", "")
                     if not re.fullmatch(r"[a-zA-Z0-9._/+:-]{1,256}", msgid):
                         msgid = ""
-                    return msg.nick, clean_text(msg.params[-1])[:180], msgid
+                    return msg.nick, clean_text(msg.params[-1])[:180], msgid, source
         return None
 
     def start_reply(self, url):
@@ -921,11 +964,7 @@ class MainWindow(QMainWindow):
         if target:
             s, name = self.active()
             conv = self.get_conv(s, name)
-            draft = self.entry.text()
-            if conv.reply:
-                draft = draft.removeprefix(conv.reply[0] + ": ")
             conv.reply = target
-            self.entry.setText(f"{target[0]}: " + draft)
             self.display_reply(conv)
             self.entry.setFocus()
 
@@ -967,10 +1006,7 @@ class MainWindow(QMainWindow):
             if event.key() == Qt.Key.Key_Escape:
                 s, name = self.active()
                 if s and self.get_conv(s, name).reply:
-                    conv = self.get_conv(s, name)
-                    self.entry.setText(self.entry.text().removeprefix(conv.reply[0] + ": "))
-                    conv.reply = ()
-                    self.display_reply(conv)
+                    self.cancel_reply()
                     return True
             if event.key() == Qt.Key.Key_Tab and event.modifiers() == Qt.KeyboardModifier.NoModifier:
                 s, name = self.active()
@@ -1158,7 +1194,10 @@ class MainWindow(QMainWindow):
                 conv.ids[msgid] = source
             original = incoming.tags.get("+draft/reply")
             if original:
-                conv.links[id(row)] = ("↩ Ver mensagem original", conv.ids.get(original))
+                jump = conv.ids.get(original)
+                target = next((parse(raw) for _, raw, ref in conv.sources.values() if ref == jump), None)
+                label = f"{target.nick} · {clean_text(target.params[-1])[:180]}" if target else "Mensagem original fora da conversa carregada"
+                conv.links[id(row)] = (label, jump)
         if replay and incoming:
             counts = conv.playback_counts
             counts[0] += incoming.command in ("PRIVMSG", "NOTICE")
@@ -1235,6 +1274,20 @@ class MainWindow(QMainWindow):
         self.preview_message(self.entry.text())
         self.render()
 
+    def show_message_color(self, color):
+        self.message_color = color
+        icon = QIcon()
+        if color < len(PALETTE):
+            swatch = QPixmap(14, 14)
+            swatch.fill(QColor(PALETTE[color]))
+            icon = QIcon(swatch)
+        self.color_btn.setIcon(icon)
+        self.color_btn.setToolTip("Cor das mensagens: " + ("padrão da rede" if color == 99 else f"{color:02d}"))
+
+    def set_message_color(self, color):
+        self.preferences.setValue("messageColor", color)
+        self.show_message_color(color)
+
     def preview_message(self, text):
         # Don't echo passwords or arbitrary commands into a second widget.
         if TOKEN.search(text) and (not text.lstrip().startswith("/") or text.startswith(("/me ", "/topic "))):
@@ -1248,20 +1301,20 @@ class MainWindow(QMainWindow):
         s, name = self.active()
         text_color="#dce4f0" if self.dark else "#233147"
         muted_color = "#94a3b8" if self.dark else "#59697e"
-        accent = "#b3baff" if self.dark else "#4650b8"
+        accent = "#94d3ca" if self.dark else "#24665e"
         time = f'<span style="color:{muted_color};font-size:11px">{escape(stamp)}</span>'
         if source is not None:
-            time = f'<a href="raw:{source}">{time}</a>'
+            time = f'<a href="raw:{source}" style="color:{muted_color};text-decoration:none">{time}</a>'
         if link:
             label, jump = link
             extra = escape(label)
             if jump:
-                extra = f'<a href="jump:{jump}">{extra}</a>'
-            time += " · " + extra
+                extra = f'<a href="jump:{jump}" style="color:{accent};text-decoration:none">{extra}</a>'
+            time = f'<span style="color:{accent}">▏ {extra}</span><br>' + time
         if sender == "•" and not stamp:
             return f'<p align="center"><b>{escape(body)}</b></p>'
         if sender == "•" and body == PLAYBACK_END:
-            return f'<p align="center" style="color:{accent};margin:8px"><b>── {PLAYBACK_END} ──</b>{("<br>" + extra) if link else ""}</p>'
+            return f'<p align="center" style="color:{accent};margin:8px"><b>{PLAYBACK_END}</b>{("<br>" + extra) if link else ""}</p>'
         if isinstance(body, Whois):
             fields = "".join(
                 f'<br><span style="color:{muted_color}">{escape(label)}</span>&nbsp;&nbsp;{self.format_text(value)}'
@@ -1304,7 +1357,7 @@ class MainWindow(QMainWindow):
             info = escape(conv.topic_info) + " · " if conv.topic_info else ""
             modes = escape("+" + "".join(sorted(conv.modes)))
             self.topic_details.setTextFormat(Qt.TextFormat.RichText)
-            self.topic_details.setText(info + f'<a href="modes:channel">{modes}</a>')
+            self.topic_details.setText(info + f'<a href="modes:channel" style="color:{("#82bdb6" if self.dark else "#24665e")};text-decoration:none">{modes}</a>')
         else:
             self.topic_details.setTextFormat(Qt.TextFormat.PlainText)
             self.topic_details.setText(conv.topic_info)
@@ -1414,6 +1467,10 @@ class MainWindow(QMainWindow):
         if ready:
             self.get_conv(s, ALERTS)
         else:
+            directory = self.directories.pop(pid, None)
+            if directory:
+                directory.close()
+                directory.deleteLater()
             s.registered_at = 0
             s.legacy_playback.clear()
             for timer in s.timed_playback.values():
@@ -1481,6 +1538,16 @@ class MainWindow(QMainWindow):
                 if s.key(nick) in conv.nicks:
                     conv.hosts[s.key(nick)] = "@".join(a[:2]) if typ == "CHGHOST" and len(a) == 2 else m.prefix.split("!", 1)[1]
 
+        directory = self.directories.get(pid)
+        if directory and typ in ("321", "322", "323"):
+            if typ == "322":
+                directory.add(a)
+            elif typ == "323":
+                directory.finish()
+            return
+        if directory and directory.pending and typ in ("403", "416", "421", "461", "263") and any(
+                param.upper() == "LIST" for param in a[1:]):
+            directory.finish(clean_text(a[-1]))
         if typ == "TAGMSG":
             return
         if self.bans and typ.isdigit() and self.bans.receive(s, typ, a):
@@ -1766,9 +1833,20 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self,"TLS necessário","Comandos de autenticação e serviços exigem uma conexão TLS."); return False
         if confirm and impact:
             if QMessageBox.question(self,"Confirmar comando","Esta ação pode alterar a rede ou os serviços. Confirma o envio?")!=QMessageBox.StandardButton.Yes:return False
+        parts = line.split()
+        listing = bool(parts and parts[0].upper() == "LIST")
+        directory = self.directories.get(s.profile.id)
+        if listing and directory and directory.pending:
+            directory.show()
+            directory.raise_()
+            return True
         try:s.client.send(line)
         except ValueError as exc:QMessageBox.warning(self,"Comando",str(exc));return False
-        parts = line.split()
+        if listing:
+            if directory is None:
+                directory = ChannelDirectory(self, s)
+                self.directories[s.profile.id] = directory
+            directory.begin()
         if parts and parts[0].upper() == "QUIT":
             self.disconnected(s)
             return True
@@ -1828,11 +1906,28 @@ class MainWindow(QMainWindow):
                     f"Esse trecho veio do privado de {origin}. Enviar em {dest}?",
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
+        if (self.message_color != 99 and dest and not s.is_service(dest)
+                and not classify(line, s.profile.services.values())[0]
+                and (not text.startswith("/") or verb.lower() in ("/msg", "/me", "/notice"))):
+            header, _, body = line.partition(" :")
+            prefix = f"\x03{self.message_color:02d}"
+            # Separate a leading comma and digits from the optional IRC background code.
+            if re.match(r",\d", body.removeprefix("\x01ACTION ")):
+                prefix += "\x02\x02"
+            if verb.lower() == "/me":
+                line = header + " :\x01ACTION " + prefix + body[8:]
+            elif not body.startswith("\x01"):
+                line = header + " :" + prefix + body
         tagged = line
-        reply_source = None
-        if conv.reply and not classify(line, s.profile.services.values())[0] and not text.startswith("/") and conv.reply[2] and "message-tags" in getattr(s.client, "capabilities", set()):
-            tagged = f"@+draft/reply={conv.reply[2]} " + line
-            reply_source = conv.ids.get(conv.reply[2])
+        quote = None
+        if conv.reply and not text.startswith("/") and not classify(line, s.profile.services.values())[0]:
+            nick, excerpt, msgid, source = conv.reply
+            quote = (f"{nick} · {excerpt}", source)
+            if msgid and "message-tags" in getattr(s.client, "capabilities", set()):
+                tagged = f"@+draft/reply={msgid} " + line
+            else:
+                header, _, body = line.partition(" :")
+                tagged = header + " :" + nick + ": " + body
         if self.send(s,tagged):
             conv.reply = ()
             conv.private_origin = ""
@@ -1848,8 +1943,8 @@ class MainWindow(QMainWindow):
                 body=line.partition(" :")[2]
                 if body.startswith("\x01ACTION "): body="* "+body[8:-1]
                 self.add_row(s,dest,s.nick if s.is_channel(dest) else "Você",body,save=True, outgoing=True)
-                if reply_source is not None:
-                    conv.links[id(conv.rows[-1])] = ("↩ Ver mensagem original", reply_source)
+                if quote:
+                    conv.links[id(conv.rows[-1])] = quote
                     self.render()
                 self.open_conv(s,dest)
 

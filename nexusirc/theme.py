@@ -13,7 +13,7 @@ def nick_style(mode, dark):
     return label, on_dark if dark else on_light
 
 MENU_LAYOUT = """
-QPushButton[toolbar="true"] { padding: 7px 8px; }
+QPushButton[toolbar="true"] { padding: 4px 7px; font-size: 12px; }
 QMenu { padding: 4px; }
 QMenu::icon { left: 8px; }
 QMenu::item { padding: 7px 18px 7px 14px; border-radius: 4px; }
@@ -24,7 +24,8 @@ DARK = """
 QWidget { background: #131824; color: #e2e8f0; font-family: 'Inter','Noto Sans','Sans Serif'; font-size: 13px; }
 QMainWindow, QDialog { background: #101520; }
 QLabel { background: transparent; }
-QLabel#brand { font-size: 23px; font-weight: 800; color: #b3baff; }
+QLabel#brand { font-size: 17px; font-weight: 800; color: #b3baff; }
+QFrame#replyBox { border-left: 3px solid #539e93; border-radius: 4px; }
 QLabel#heading { font-size: 20px; font-weight: 700; }
 QLabel#muted { color: #8c9aaf; }
 QFrame#rail, QFrame#right { background: #181f2d; border: 1px solid #242d3e; border-radius: 12px; }
@@ -55,7 +56,8 @@ QTabBar::tab:selected { background: #343c61; color: #e0e4ff; }
 LIGHT = """
 QWidget { background: #f4f6fa; color: #202a3b; font-family: 'Inter','Noto Sans','Sans Serif'; font-size: 13px; }
 QLabel { background: transparent; }
-QLabel#brand { color: #4650b8; font-size: 23px; font-weight: 800; }
+QLabel#brand { color: #4650b8; font-size: 17px; font-weight: 800; }
+QFrame#replyBox { border-left: 3px solid #539e93; border-radius: 4px; }
 QLabel#heading { font-size: 20px; font-weight: 700; }
 QLabel#muted { color: #59697e; }
 QFrame#rail, QFrame#right, QFrame#header { background: #e8edf5; border: 1px solid #cfd8e6; border-radius: 12px; }
